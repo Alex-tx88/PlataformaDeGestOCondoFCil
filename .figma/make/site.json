@@ -1,1 +1,10 @@
-{}
+{
+  "description": "Comprehensive condominium management platform enabling administrators, doormen, and residents to handle packages, reserve common areas, manage maintenance requests, and communicate efficiently in one centralized system.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
