@@ -1,4 +1,4 @@
-import type { Condominium, Invite, Membership } from "../types";
+import type { Condominium, Invite, LoginCredential, Membership } from "../types";
 
 export const currentCondominiumId = "cond-vista-azul";
 
@@ -122,5 +122,49 @@ export const initialInvites: Invite[] = [
     sentAt: "01/05/2025",
     expiresAt: "08/05/2025",
     token: "joao-demo",
+  },
+];
+
+export const initialCredentials: LoginCredential[] = [
+  { id: "cred-admin", email: "demo@condofacil.com.br", password: "12345678", profile: "admin" },
+  {
+    id: "cred-sindico",
+    email: "demo@condofacil.com.br",
+    password: "12345678",
+    profile: "sindico",
+    membershipId: "mem-sindico",
+    condominiumId: currentCondominiumId,
+  },
+  {
+    id: "cred-porteiro",
+    email: "demo@condofacil.com.br",
+    password: "12345678",
+    profile: "porteiro",
+    membershipId: "mem-porteiro",
+    condominiumId: currentCondominiumId,
+  },
+  {
+    id: "cred-morador",
+    email: "demo@condofacil.com.br",
+    password: "12345678",
+    profile: "morador",
+    membershipId: "mem-mariana",
+    condominiumId: currentCondominiumId,
+  },
+  {
+    id: "cred-paulo",
+    email: "paulo@vistaazul.com.br",
+    password: "12345678",
+    profile: "porteiro",
+    membershipId: "mem-porteiro",
+    condominiumId: currentCondominiumId,
+  },
+  {
+    id: "cred-mariana",
+    email: "mariana@vistaazul.com.br",
+    password: "12345678",
+    profile: "morador",
+    membershipId: "mem-mariana",
+    condominiumId: currentCondominiumId,
   },
 ];

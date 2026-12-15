@@ -73,3 +73,12 @@ export interface Invite {
   expiresAt: string;
   token: string;
 }
+
+export interface LoginCredential {
+  id: string;
+  email: string;
+  password: string;
+  profile: Role;
+  membershipId?: string;
+  condominiumId?: string;
+}

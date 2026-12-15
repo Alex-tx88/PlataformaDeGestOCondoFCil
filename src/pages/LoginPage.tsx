@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { Button, inputClass } from "../components/ui";
 import { roleLabels } from "../data/mock";
+import useTenantData from "../hooks/useTenantData";
 import type { Role } from "../types";
 
 const roles: { id: Role; helper: string }[] = [
@@ -15,10 +16,14 @@ const roles: { id: Role; helper: string }[] = [
 export default function LoginPage() {
   const [role, setRole] = useState<Role>("sindico");
   const [show, setShow] = useState(false);
+  const [email, setEmail] = useState("demo@condofacil.com.br");
+  const [password, setPassword] = useState("12345678");
+  const [error, setError] = useState("");
   const [darkMode, setDarkMode] = useState(
     () => localStorage.getItem("condofacil-theme") === "dark",
   );
   const navigate = useNavigate();
+  const { credentials } = useTenantData();
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
@@ -73,8 +78,20 @@ export default function LoginPage() {
           className="w-full max-w-[480px]"
           onSubmit={(e) => {
             e.preventDefault();
-            localStorage.setItem("condofacil-role", role);
-            navigate(`/${role}`);
+            const credential = credentials.find(
+              (item) =>
+                item.email.toLowerCase() === email.trim().toLowerCase() &&
+                item.password === password &&
+                item.profile === role,
+            );
+            if (!credential) {
+              setError("E-mail, senha ou perfil de acesso inválido.");
+              return;
+            }
+            setError("");
+            localStorage.setItem("condofacil-role", credential.profile);
+            localStorage.setItem("condofacil-credential-id", credential.id);
+            navigate(`/${credential.profile}`);
           }}
         >
           <div className="mb-9 flex items-center gap-3 lg:hidden">
@@ -99,7 +116,11 @@ export default function LoginPage() {
                 <input
                   className={`${inputClass} pl-11`}
                   type="email"
-                  defaultValue="demo@condofacil.com.br"
+                  value={email}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    setError("");
+                  }}
                   required
                 />
               </div>
@@ -116,7 +137,11 @@ export default function LoginPage() {
                 <input
                   className={`${inputClass} pl-11 pr-11`}
                   type={show ? "text" : "password"}
-                  defaultValue="12345678"
+                  value={password}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    setError("");
+                  }}
                   required
                 />
                 <button
@@ -129,6 +154,11 @@ export default function LoginPage() {
               </div>
             </label>
           </div>
+          {error && (
+            <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+              {error}
+            </div>
+          )}
           <div className="mt-7">
             <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">
               Escolha um perfil de demonstração

@@ -1,6 +1,11 @@
 import useLocalStorage from "./useLocalStorage";
-import { initialCondominiums, initialInvites, initialMemberships } from "../data/tenantMock";
-import type { Condominium, Invite, Membership } from "../types";
+import {
+  initialCondominiums,
+  initialCredentials,
+  initialInvites,
+  initialMemberships,
+} from "../data/tenantMock";
+import type { Condominium, Invite, LoginCredential, Membership } from "../types";
 
 export default function useTenantData() {
   const [condominiums, setCondominiums] = useLocalStorage<Condominium[]>(
@@ -12,5 +17,18 @@ export default function useTenantData() {
     initialMemberships,
   );
   const [invites, setInvites] = useLocalStorage<Invite[]>("condofacil-invites", initialInvites);
-  return { condominiums, setCondominiums, memberships, setMemberships, invites, setInvites };
+  const [credentials, setCredentials] = useLocalStorage<LoginCredential[]>(
+    "condofacil-credentials",
+    initialCredentials,
+  );
+  return {
+    condominiums,
+    setCondominiums,
+    memberships,
+    setMemberships,
+    invites,
+    setInvites,
+    credentials,
+    setCredentials,
+  };
 }

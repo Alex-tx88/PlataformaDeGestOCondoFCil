@@ -49,6 +49,12 @@ function createInvite(member: Membership): Invite {
   };
 }
 
+function profileForRole(role: TenantRole) {
+  if (role === "Síndico") return "sindico" as const;
+  if (role === "Morador") return "morador" as const;
+  return "porteiro" as const;
+}
+
 export function NewCondominiumPage() {
   const navigate = useNavigate();
   const { condominiums, setCondominiums, memberships, setMemberships, invites, setInvites } =
@@ -251,7 +257,8 @@ export function UsersOverviewPage() {
 }
 
 export function ResidentsPage() {
-  const { memberships, setMemberships, invites, setInvites } = useTenantData();
+  const { memberships, setMemberships, invites, setInvites, credentials, setCredentials } =
+    useTenantData();
   const [open, setOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const residents = memberships.filter(
@@ -283,9 +290,23 @@ export function ResidentsPage() {
         >
           <MemberForm
             type="resident"
-            onSave={(member) => {
+            onSave={(member, password) => {
               setMemberships([...memberships, member]);
-              setInvites([...invites, createInvite(member)]);
+              if (password) {
+                setCredentials([
+                  ...credentials,
+                  {
+                    id: `cred-${Date.now()}`,
+                    email: member.email,
+                    password,
+                    profile: profileForRole(member.role),
+                    membershipId: member.id,
+                    condominiumId: member.condominiumId,
+                  },
+                ]);
+              } else {
+                setInvites([...invites, createInvite(member)]);
+              }
               setOpen(false);
             }}
           />
@@ -323,7 +344,8 @@ export function ResidentsPage() {
 }
 
 export function EmployeesPage() {
-  const { memberships, setMemberships, invites, setInvites } = useTenantData();
+  const { memberships, setMemberships, invites, setInvites, credentials, setCredentials } =
+    useTenantData();
   const [open, setOpen] = useState(false);
   const employees = memberships.filter(
     (m) =>
@@ -350,9 +372,23 @@ export function EmployeesPage() {
         >
           <MemberForm
             type="employee"
-            onSave={(member) => {
+            onSave={(member, password) => {
               setMemberships([...memberships, member]);
-              setInvites([...invites, createInvite(member)]);
+              if (password) {
+                setCredentials([
+                  ...credentials,
+                  {
+                    id: `cred-${Date.now()}`,
+                    email: member.email,
+                    password,
+                    profile: profileForRole(member.role),
+                    membershipId: member.id,
+                    condominiumId: member.condominiumId,
+                  },
+                ]);
+              } else {
+                setInvites([...invites, createInvite(member)]);
+              }
               setOpen(false);
             }}
           />
@@ -367,8 +403,10 @@ function MemberForm({
   onSave,
 }: {
   type: "resident" | "employee";
-  onSave: (member: Membership) => void;
+  onSave: (member: Membership, password?: string) => void;
 }) {
+  const [accessMethod, setAccessMethod] = useState<"invite" | "password">("invite");
+  const [passwordError, setPasswordError] = useState("");
   return (
     <form
       className="grid gap-4"
@@ -376,20 +414,28 @@ function MemberForm({
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         const role = type === "resident" ? "Morador" : (String(data.get("role")) as TenantRole);
-        onSave({
-          id: `mem-${Date.now()}`,
-          condominiumId: currentCondominiumId,
-          name: String(data.get("name")),
-          email: String(data.get("email")),
-          phone: String(data.get("phone")),
-          role,
-          jobTitle: String(data.get("jobTitle") || ""),
-          block: String(data.get("block") || ""),
-          unit: String(data.get("unit") || ""),
-          relation: (data.get("relation") || undefined) as Membership["relation"],
-          permissions: data.getAll("permissions").map(String),
-          active: false,
-        });
+        const password = accessMethod === "password" ? String(data.get("password")) : undefined;
+        if (password && password !== String(data.get("confirmPassword"))) {
+          setPasswordError("As senhas não coincidem.");
+          return;
+        }
+        onSave(
+          {
+            id: `mem-${Date.now()}`,
+            condominiumId: currentCondominiumId,
+            name: String(data.get("name")),
+            email: String(data.get("email")),
+            phone: String(data.get("phone")),
+            role,
+            jobTitle: String(data.get("jobTitle") || ""),
+            block: String(data.get("block") || ""),
+            unit: String(data.get("unit") || ""),
+            relation: (data.get("relation") || undefined) as Membership["relation"],
+            permissions: data.getAll("permissions").map(String),
+            active: accessMethod === "password",
+          },
+          password,
+        );
       }}
     >
       <Field label="Nome completo">
@@ -445,6 +491,57 @@ function MemberForm({
           </div>
         </>
       )}
+      <div>
+        <p className="mb-2 text-sm font-medium">Como o usuário receberá acesso?</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => {
+              setAccessMethod("invite");
+              setPasswordError("");
+            }}
+            className={`rounded-xl border p-3 text-left text-sm ${accessMethod === "invite" ? "border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/40" : "border-slate-200 dark:border-slate-700"}`}
+          >
+            <span className="block font-semibold">Enviar convite</span>
+            <span className="mt-1 block text-xs opacity-75">O usuário cria a própria senha.</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAccessMethod("password");
+              setPasswordError("");
+            }}
+            className={`rounded-xl border p-3 text-left text-sm ${accessMethod === "password" ? "border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/40" : "border-slate-200 dark:border-slate-700"}`}
+          >
+            <span className="block font-semibold">Definir senha inicial</span>
+            <span className="mt-1 block text-xs opacity-75">A conta fica ativa imediatamente.</span>
+          </button>
+        </div>
+      </div>
+      {accessMethod === "password" && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Senha inicial">
+            <input
+              name="password"
+              type="password"
+              minLength={8}
+              required
+              className={inputClass}
+              placeholder="Mínimo de 8 caracteres"
+            />
+          </Field>
+          <Field label="Confirmar senha">
+            <input
+              name="confirmPassword"
+              type="password"
+              minLength={8}
+              required
+              className={inputClass}
+            />
+          </Field>
+        </div>
+      )}
+      {passwordError && <p className="text-sm font-medium text-red-600">{passwordError}</p>}
       <div className="flex justify-end gap-2">
         <DialogClose asChild>
           <Button type="button" variant="secondary">
@@ -453,7 +550,7 @@ function MemberForm({
         </DialogClose>
         <Button type="submit">
           <Send size={16} />
-          Cadastrar e convidar
+          {accessMethod === "invite" ? "Cadastrar e convidar" : "Cadastrar e ativar"}
         </Button>
       </div>
     </form>
@@ -644,9 +741,11 @@ export function ResponsibleAdminsPage() {
 export function ActivationPage() {
   const { token = "" } = useParams();
   const navigate = useNavigate();
-  const { invites, setInvites, memberships, setMemberships } = useTenantData();
+  const { invites, setInvites, memberships, setMemberships, credentials, setCredentials } =
+    useTenantData();
   const invite = invites.find((i) => i.token === token);
   const [done, setDone] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
   if (!invite)
     return (
       <ActivationFrame>
@@ -694,11 +793,26 @@ export function ActivationPage() {
         onSubmit={(event) => {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
-          if (data.get("password") !== data.get("confirm")) return;
+          const password = String(data.get("password"));
+          if (password !== data.get("confirm")) {
+            setPasswordError("As senhas não coincidem.");
+            return;
+          }
           setInvites(invites.map((i) => (i.id === invite.id ? { ...i, status: "Aceito" } : i)));
           setMemberships(
             memberships.map((m) => (m.id === invite.membershipId ? { ...m, active: true } : m)),
           );
+          setCredentials([
+            ...credentials.filter((item) => item.membershipId !== invite.membershipId),
+            {
+              id: `cred-${Date.now()}`,
+              email: invite.email,
+              password,
+              profile: profileForRole(invite.role),
+              membershipId: invite.membershipId,
+              condominiumId: invite.condominiumId,
+            },
+          ]);
           setDone(true);
         }}
       >
@@ -714,6 +828,7 @@ export function ActivationPage() {
         <Field label="Confirme a senha">
           <input name="confirm" type="password" minLength={8} required className={inputClass} />
         </Field>
+        {passwordError && <p className="text-sm font-medium text-red-600">{passwordError}</p>}
         <Button type="submit">Confirmar e ativar conta</Button>
       </form>
     </ActivationFrame>
