@@ -11,20 +11,24 @@ import {
   LogOut,
   Menu,
   MessageSquareText,
+  Moon,
   Package,
   Settings,
   ShieldCheck,
+  Sun,
   Users,
+  UserPen,
   WalletCards,
   X,
   UserRound,
   UserCog,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useParams } from "react-router";
 import type { Role } from "../types";
 import { roleLabels } from "../data/mock";
-import { Button, cn } from "../components/ui";
+import { Button, cn, Dialog, DialogContent, Field, inputClass } from "../components/ui";
+import useLocalStorage from "../hooks/useLocalStorage";
 
 const menus: Record<Role, { label: string; to: string; icon: typeof Home }[]> = {
   sindico: [
@@ -84,14 +88,54 @@ export default function AppShell() {
   const typedRole = role as Role;
   const location = useLocation();
   const [open, setOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [darkMode, setDarkMode] = useState(
+    () => localStorage.getItem("condofacil-theme") === "dark",
+  );
+  const [readNotifications, setReadNotifications] = useLocalStorage<number[]>(
+    "condofacil-read-notifications",
+    [],
+  );
+  const [profiles, setProfiles] = useLocalStorage<Record<Role, { name: string; email: string }>>(
+    "condofacil-profiles",
+    {
+      sindico: { name: "Roberto Almeida", email: "roberto@vistaazul.com.br" },
+      porteiro: { name: "Paulo Mendes", email: "paulo@vistaazul.com.br" },
+      morador: { name: "Mariana Costa", email: "mariana@vistaazul.com.br" },
+      admin: { name: "Fernanda Rocha", email: "fernanda@condofacil.com.br" },
+    },
+  );
   const activeLabel =
     menus[typedRole]?.find((item) => location.pathname.endsWith(item.to))?.label || "Visão geral";
-  const userNames: Record<Role, string> = {
-    sindico: "Roberto Almeida",
-    porteiro: "Paulo Mendes",
-    morador: "Mariana Costa",
-    admin: "Fernanda Rocha",
-  };
+  const notifications = [
+    {
+      id: 1,
+      title: "Nova encomenda recebida",
+      detail: "Uma encomenda foi registrada para a unidade 804-B.",
+      time: "Há 18 min",
+    },
+    {
+      id: 2,
+      title: "Reserva aguardando aprovação",
+      detail: "O Salão de Festas foi solicitado para 22/06.",
+      time: "Há 42 min",
+    },
+    {
+      id: 3,
+      title: "Nova solicitação aberta",
+      detail: "Manutenção da iluminação no corredor do 8º andar.",
+      time: "Há 1 hora",
+    },
+  ];
+  const unreadCount = notifications.filter((item) => !readNotifications.includes(item.id)).length;
+  const currentProfile = profiles[typedRole];
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", darkMode);
+    localStorage.setItem("condofacil-theme", darkMode ? "dark" : "light");
+  }, [darkMode]);
 
   if (!menus[typedRole]) return <div>Perfil inválido</div>;
 
@@ -142,14 +186,14 @@ export default function AppShell() {
       <div className="border-t border-white/8 p-4">
         <div className="flex items-center gap-3 rounded-xl bg-white/5 p-3">
           <div className="grid size-9 shrink-0 place-items-center rounded-full bg-blue-100 font-bold text-blue-700">
-            {userNames[typedRole]
+            {currentProfile.name
               .split(" ")
               .map((n) => n[0])
               .slice(0, 2)
               .join("")}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-white">{userNames[typedRole]}</p>
+            <p className="truncate text-sm font-semibold text-white">{currentProfile.name}</p>
             <p className="truncate text-xs text-slate-400">{roleLabels[typedRole]}</p>
           </div>
           <Link to="/" title="Sair">
@@ -161,7 +205,7 @@ export default function AppShell() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-slate-50 transition-colors dark:bg-slate-950">
       <Sidebar />
       {open && (
         <div
@@ -174,7 +218,7 @@ export default function AppShell() {
         </div>
       )}
       <div className="lg:pl-[268px]">
-        <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur md:px-8">
+        <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur transition-colors dark:border-slate-800 dark:bg-slate-900/90 md:px-8">
           <div className="flex items-center gap-3">
             <button
               className="rounded-xl border border-slate-200 p-2.5 lg:hidden"
@@ -184,25 +228,189 @@ export default function AppShell() {
             </button>
             <div>
               <p className="text-xs font-medium text-slate-400">Condomínio Vista Azul</p>
-              <h1 className="text-lg font-bold text-slate-900">{activeLabel}</h1>
+              <h1 className="text-lg font-bold text-slate-900 dark:text-white">{activeLabel}</h1>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button className="relative rounded-xl p-2.5 text-slate-500 hover:bg-slate-100">
-              <Bell size={20} />
-              <span className="absolute right-2 top-2 size-2 rounded-full bg-red-500 ring-2 ring-white" />
+            <button
+              onClick={() => setDarkMode((value) => !value)}
+              className="rounded-xl p-2.5 text-slate-500 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              title={darkMode ? "Ativar tema claro" : "Ativar tema escuro"}
+              aria-label={darkMode ? "Ativar tema claro" : "Ativar tema escuro"}
+            >
+              {darkMode ? <Sun size={20} /> : <Moon size={20} />}
             </button>
-            <div className="hidden h-8 w-px bg-slate-200 sm:block" />
-            <button className="hidden items-center gap-2 rounded-xl px-2 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:flex">
-              {userNames[typedRole].split(" ")[0]}
-              <ChevronDown size={15} />
-            </button>
+            <div className="relative">
+              <button
+                onClick={() => {
+                  setNotificationsOpen((value) => !value);
+                  setProfileMenuOpen(false);
+                }}
+                className="relative rounded-xl p-2.5 text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                aria-label={`Notificações: ${unreadCount} não lidas`}
+              >
+                <Bell size={20} />
+                {unreadCount > 0 && (
+                  <span className="absolute right-1 top-1 grid size-4 place-items-center rounded-full bg-red-500 text-[9px] font-bold text-white ring-2 ring-white dark:ring-slate-900">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+              {notificationsOpen && (
+                <div className="absolute right-0 top-14 w-[min(380px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+                  <div className="flex items-center justify-between border-b border-slate-100 p-4 dark:border-slate-800">
+                    <div>
+                      <p className="font-bold text-slate-900 dark:text-white">Notificações</p>
+                      <p className="text-xs text-slate-400">{unreadCount} não lidas</p>
+                    </div>
+                    <button
+                      onClick={() => setReadNotifications(notifications.map((item) => item.id))}
+                      className="text-xs font-semibold text-blue-600 hover:underline"
+                    >
+                      Marcar todas como lidas
+                    </button>
+                  </div>
+                  <div className="max-h-[360px] overflow-y-auto">
+                    {notifications.map((item) => {
+                      const unread = !readNotifications.includes(item.id);
+                      return (
+                        <button
+                          key={item.id}
+                          onClick={() =>
+                            setReadNotifications((current) =>
+                              current.includes(item.id) ? current : [...current, item.id],
+                            )
+                          }
+                          className={cn(
+                            "flex w-full gap-3 border-b border-slate-100 p-4 text-left transition hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800",
+                            unread && "bg-blue-50/60 dark:bg-blue-950/20",
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "mt-1.5 size-2 shrink-0 rounded-full",
+                              unread ? "bg-blue-600" : "bg-slate-300 dark:bg-slate-600",
+                            )}
+                          />
+                          <span className="min-w-0">
+                            <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">
+                              {item.title}
+                            </span>
+                            <span className="mt-1 block text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                              {item.detail}
+                            </span>
+                            <span className="mt-2 block text-[11px] font-medium text-blue-600">
+                              {item.time}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="hidden h-8 w-px bg-slate-200 dark:bg-slate-700 sm:block" />
+            <div className="relative">
+              <button
+                onClick={() => {
+                  setProfileMenuOpen((value) => !value);
+                  setNotificationsOpen(false);
+                }}
+                className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <span className="grid size-8 place-items-center rounded-full bg-blue-100 text-xs font-bold text-blue-700 sm:hidden">
+                  {currentProfile.name.charAt(0)}
+                </span>
+                <span className="hidden sm:inline">{currentProfile.name.split(" ")[0]}</span>
+                <ChevronDown
+                  size={15}
+                  className={cn("hidden transition sm:block", profileMenuOpen && "rotate-180")}
+                />
+              </button>
+              {profileMenuOpen && (
+                <div className="absolute right-0 top-12 w-60 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+                  <div className="border-b border-slate-100 px-3 py-3 dark:border-slate-800">
+                    <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                      {currentProfile.name}
+                    </p>
+                    <p className="truncate text-xs text-slate-400">{currentProfile.email}</p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setEditProfileOpen(true);
+                      setProfileMenuOpen(false);
+                    }}
+                    className="mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <UserPen size={17} />
+                    Editar perfil
+                  </button>
+                  <Link
+                    to="/"
+                    className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                  >
+                    <LogOut size={17} />
+                    Sair da conta
+                  </Link>
+                </div>
+              )}
+            </div>
           </div>
         </header>
         <main className="mx-auto max-w-[1600px] p-4 md:p-8">
           <Outlet context={{ role: typedRole }} />
         </main>
       </div>
+      <Dialog open={editProfileOpen} onOpenChange={setEditProfileOpen}>
+        <DialogContent
+          title="Editar perfil"
+          description="Atualize os dados exibidos na sua conta demonstrativa."
+        >
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              setProfiles({
+                ...profiles,
+                [typedRole]: {
+                  name: String(data.get("name")),
+                  email: String(data.get("email")),
+                },
+              });
+              setEditProfileOpen(false);
+            }}
+          >
+            <Field label="Nome completo">
+              <input
+                name="name"
+                required
+                className={inputClass}
+                defaultValue={currentProfile.name}
+              />
+            </Field>
+            <Field label="E-mail">
+              <input
+                name="email"
+                type="email"
+                required
+                className={inputClass}
+                defaultValue={currentProfile.email}
+              />
+            </Field>
+            <Field label="Perfil de acesso">
+              <input className={inputClass} value={roleLabels[typedRole]} disabled />
+            </Field>
+            <div className="mt-2 flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setEditProfileOpen(false)}>
+                Cancelar
+              </Button>
+              <Button type="submit">Salvar alterações</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -219,8 +427,10 @@ export function PageHeader({
   return (
     <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div>
-        <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">{title}</h2>
-        <p className="mt-1 text-sm text-slate-500">{description}</p>
+        <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+          {title}
+        </h2>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{description}</p>
       </div>
       {action}
     </div>
