@@ -1,12 +1,16 @@
 import { Building2, ChevronRight, Plus, Save, ShieldCheck, Upload } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
-import { Badge, Button, Card, Field, inputClass } from "../components/ui";
+import { useState } from "react";
+import { Badge, Button, Card, Dialog, DialogContent, Field, inputClass } from "../components/ui";
 import useTenantData from "../hooks/useTenantData";
 import { PageHeader } from "../layouts/AppShell";
+import { useTenant } from "../contexts/TenantContext";
 
 export function CondosPage() {
-  const { condominiums } = useTenantData();
+  const { condominiums, setCondominiums, memberships } = useTenantData();
   const [params] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = condominiums.find((item) => item.id === selectedId);
   return (
     <>
       <PageHeader
@@ -51,6 +55,7 @@ export function CondosPage() {
                   "Plano",
                   "Assinatura",
                   "Cadastro",
+                  "Ações",
                 ].map((h) => (
                   <th key={h} className="px-5 py-4">
                     {h}
@@ -87,112 +92,207 @@ export function CondosPage() {
                     </Badge>
                   </td>
                   <td className="px-5 py-4 text-slate-500">{condo.createdAt}</td>
+                  <td className="px-5 py-4">
+                    <div className="flex gap-2">
+                      <Button size="sm" variant="ghost" onClick={() => setSelectedId(condo.id)}>
+                        Detalhes
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          setCondominiums(
+                            condominiums.map((item) =>
+                              item.id === condo.id
+                                ? {
+                                    ...item,
+                                    status: item.status === "Suspenso" ? "Ativo" : "Suspenso",
+                                  }
+                                : item,
+                            ),
+                          )
+                        }
+                      >
+                        {condo.status === "Suspenso" ? "Ativar" : "Suspender"}
+                      </Button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </Card>
+      <Dialog open={!!selected} onOpenChange={(value) => !value && setSelectedId(null)}>
+        <DialogContent
+          title={selected?.name || "Condomínio"}
+          description="Dados, plano e responsáveis vinculados."
+        >
+          {selected && (
+            <div className="grid gap-3 text-sm">
+              <p>
+                <strong>CNPJ:</strong> {selected.cnpj}
+              </p>
+              <p>
+                <strong>Endereço:</strong> {selected.address}
+              </p>
+              <p>
+                <strong>Telefone:</strong> {selected.phone}
+              </p>
+              <p>
+                <strong>Plano:</strong> {selected.plan}
+              </p>
+              <p>
+                <strong>Responsáveis:</strong>{" "}
+                {memberships
+                  .filter((item) => item.condominiumId === selected.id && item.role === "Síndico")
+                  .map((item) => item.name)
+                  .join(", ") || "Aguardando vínculo"}
+              </p>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
 
 export function SettingsPage() {
+  const { currentTenant } = useTenant();
+  const { condominiums, setCondominiums } = useTenantData();
+  const [saved, setSaved] = useState(false);
   return (
     <>
       <PageHeader
         title="Configurações do condomínio"
-        description="Personalize regras, informações e integrações do Vista Azul."
+        description={`Personalize regras e informações de ${currentTenant?.name || "seu condomínio"}.`}
         action={
-          <Button>
+          <Button type="submit" form="condo-settings">
             <Save size={17} />
             Salvar alterações
           </Button>
         }
       />
-      <div className="grid gap-5 xl:grid-cols-[1fr_320px]">
-        <div className="space-y-5">
-          <SettingsSection title="Informações gerais">
-            <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Nome do condomínio">
-                <input className={inputClass} defaultValue="Condomínio Vista Azul" />
-              </Field>
-              <Field label="Telefone">
-                <input className={inputClass} defaultValue="(11) 3456-7890" />
-              </Field>
-              <Field label="Endereço">
-                <input className={inputClass} defaultValue="Av. das Palmeiras, 1200" />
-              </Field>
-              <Field label="Quantidade de unidades">
-                <input className={inputClass} type="number" defaultValue="120" />
-              </Field>
-            </div>
-          </SettingsSection>
-          <SettingsSection title="Regras de reservas">
-            <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Horário inicial">
-                <input className={inputClass} type="time" defaultValue="08:00" />
-              </Field>
-              <Field label="Horário limite">
-                <input className={inputClass} type="time" defaultValue="23:00" />
-              </Field>
-              <Field label="Cancelamento mínimo">
-                <select className={inputClass}>
-                  <option>24 horas antes</option>
-                  <option>48 horas antes</option>
-                </select>
-              </Field>
-              <Field label="Tipo de aprovação">
-                <select className={inputClass}>
-                  <option>Aprovação manual</option>
-                  <option>Aprovação automática</option>
-                </select>
-              </Field>
-            </div>
-          </SettingsSection>
-          <SettingsSection title="Notificações e integrações">
-            <Toggle label="Notificações de novas encomendas" checked />
-            <Toggle label="Lembretes de reservas" checked />
-            <Toggle label="Integração com WhatsApp" />
-            <Toggle label="Resumo semanal por e-mail" checked />
-          </SettingsSection>
-          <Card className="p-6">
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-              <div className="flex gap-3">
-                <span className="grid size-10 place-items-center rounded-xl bg-blue-50 text-blue-600">
-                  <ShieldCheck size={19} />
-                </span>
-                <div>
-                  <h3 className="font-bold">Responsáveis pela administração</h3>
-                  <p className="mt-1 text-sm text-slate-500">
-                    Consulte o síndico atual ou transfira a responsabilidade.
-                  </p>
-                </div>
+      {saved && (
+        <div className="mb-5 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-700">
+          Configurações salvas neste condomínio.
+        </div>
+      )}
+      <form
+        id="condo-settings"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!currentTenant) return;
+          const data = new FormData(event.currentTarget);
+          setCondominiums(
+            condominiums.map((item) =>
+              item.id === currentTenant.id
+                ? {
+                    ...item,
+                    name: String(data.get("name")),
+                    phone: String(data.get("phone")),
+                    address: String(data.get("address")),
+                    units: Number(data.get("units")),
+                  }
+                : item,
+            ),
+          );
+          setSaved(true);
+        }}
+      >
+        <div className="grid gap-5 xl:grid-cols-[1fr_320px]">
+          <div className="space-y-5">
+            <SettingsSection title="Informações gerais">
+              <div className="grid gap-4 md:grid-cols-2">
+                <Field label="Nome do condomínio">
+                  <input name="name" className={inputClass} defaultValue={currentTenant?.name} />
+                </Field>
+                <Field label="Telefone">
+                  <input name="phone" className={inputClass} defaultValue={currentTenant?.phone} />
+                </Field>
+                <Field label="Endereço">
+                  <input
+                    name="address"
+                    className={inputClass}
+                    defaultValue={currentTenant?.address}
+                  />
+                </Field>
+                <Field label="Quantidade de unidades">
+                  <input
+                    name="units"
+                    className={inputClass}
+                    type="number"
+                    defaultValue={currentTenant?.units}
+                  />
+                </Field>
               </div>
-              <Button asChild variant="secondary">
-                <Link to="responsaveis">
-                  Gerenciar <ChevronRight size={16} />
-                </Link>
-              </Button>
+            </SettingsSection>
+            <SettingsSection title="Regras de reservas">
+              <div className="grid gap-4 md:grid-cols-2">
+                <Field label="Horário inicial">
+                  <input className={inputClass} type="time" defaultValue="08:00" />
+                </Field>
+                <Field label="Horário limite">
+                  <input className={inputClass} type="time" defaultValue="23:00" />
+                </Field>
+                <Field label="Cancelamento mínimo">
+                  <select className={inputClass}>
+                    <option>24 horas antes</option>
+                    <option>48 horas antes</option>
+                  </select>
+                </Field>
+                <Field label="Tipo de aprovação">
+                  <select className={inputClass}>
+                    <option>Aprovação manual</option>
+                    <option>Aprovação automática</option>
+                  </select>
+                </Field>
+              </div>
+            </SettingsSection>
+            <SettingsSection title="Notificações e integrações">
+              <Toggle label="Notificações de novas encomendas" checked />
+              <Toggle label="Lembretes de reservas" checked />
+              <Toggle label="Integração com WhatsApp" />
+              <Toggle label="Resumo semanal por e-mail" checked />
+            </SettingsSection>
+            <Card className="p-6">
+              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                <div className="flex gap-3">
+                  <span className="grid size-10 place-items-center rounded-xl bg-blue-50 text-blue-600">
+                    <ShieldCheck size={19} />
+                  </span>
+                  <div>
+                    <h3 className="font-bold">Responsáveis pela administração</h3>
+                    <p className="mt-1 text-sm text-slate-500">
+                      Consulte o síndico atual ou transfira a responsabilidade.
+                    </p>
+                  </div>
+                </div>
+                <Button asChild variant="secondary">
+                  <Link to="responsaveis">
+                    Gerenciar <ChevronRight size={16} />
+                  </Link>
+                </Button>
+              </div>
+            </Card>
+          </div>
+          <Card className="h-fit p-5">
+            <h3 className="font-bold">Logotipo</h3>
+            <div className="mt-4 grid aspect-square place-items-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50">
+              <div className="text-center">
+                <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-blue-600 text-white">
+                  <Building2 />
+                </span>
+                <p className="mt-3 text-sm font-semibold">Logo atual</p>
+              </div>
             </div>
+            <Button variant="secondary" className="mt-4 w-full">
+              <Upload size={16} />
+              Alterar logotipo
+            </Button>
           </Card>
         </div>
-        <Card className="h-fit p-5">
-          <h3 className="font-bold">Logotipo</h3>
-          <div className="mt-4 grid aspect-square place-items-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50">
-            <div className="text-center">
-              <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-blue-600 text-white">
-                <Building2 />
-              </span>
-              <p className="mt-3 text-sm font-semibold">Logo atual</p>
-            </div>
-          </div>
-          <Button variant="secondary" className="mt-4 w-full">
-            <Upload size={16} />
-            Alterar logotipo
-          </Button>
-        </Card>
-      </div>
+      </form>
     </>
   );
 }

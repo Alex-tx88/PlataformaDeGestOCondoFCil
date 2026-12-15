@@ -1,4 +1,4 @@
-import type { Condominium, Invite, LoginCredential, Membership } from "../types";
+import type { Block, Condominium, Invite, LoginCredential, Membership, Unit } from "../types";
 
 export const currentCondominiumId = "cond-vista-azul";
 
@@ -48,6 +48,20 @@ export const initialMemberships: Membership[] = [
     role: "Síndico",
     active: true,
     permissions: ["Gestão total"],
+    status: "Ativo",
+    createdAt: "12/01/2024",
+  },
+  {
+    id: "mem-sindico-jardins",
+    condominiumId: "cond-jardins",
+    name: "Roberto Almeida",
+    email: "roberto@vistaazul.com.br",
+    phone: "(11) 99988-7766",
+    role: "Síndico",
+    active: true,
+    permissions: ["Gestão total"],
+    status: "Ativo",
+    createdAt: "04/03/2024",
   },
   {
     id: "mem-porteiro",
@@ -59,6 +73,21 @@ export const initialMemberships: Membership[] = [
     jobTitle: "Porteiro diurno",
     active: true,
     permissions: ["Encomendas", "Portaria"],
+    status: "Ativo",
+    createdAt: "10/01/2024",
+  },
+  {
+    id: "mem-zelador",
+    condominiumId: currentCondominiumId,
+    name: "Diego Souza",
+    email: "diego@vistaazul.com.br",
+    phone: "(11) 95544-3322",
+    role: "Funcionário",
+    jobTitle: "Zelador",
+    active: true,
+    permissions: ["Solicitações", "Ocorrências"],
+    status: "Ativo",
+    createdAt: "15/02/2024",
   },
   {
     id: "mem-mariana",
@@ -71,6 +100,22 @@ export const initialMemberships: Membership[] = [
     unit: "804",
     relation: "Proprietário",
     active: true,
+    status: "Ativo",
+    createdAt: "18/03/2024",
+  },
+  {
+    id: "mem-pedro",
+    condominiumId: currentCondominiumId,
+    name: "Pedro Costa",
+    email: "pedro.costa@email.com",
+    phone: "(11) 94433-2211",
+    role: "Morador",
+    block: "B",
+    unit: "804",
+    relation: "Dependente",
+    active: true,
+    status: "Ativo",
+    createdAt: "20/03/2024",
   },
   {
     id: "mem-rafael",
@@ -83,6 +128,8 @@ export const initialMemberships: Membership[] = [
     unit: "302",
     relation: "Inquilino",
     active: false,
+    status: "Convite enviado",
+    createdAt: "17/06/2025",
   },
 ];
 
@@ -126,11 +173,16 @@ export const initialInvites: Invite[] = [
 ];
 
 export const initialCredentials: LoginCredential[] = [
-  { id: "cred-admin", email: "demo@condofacil.com.br", password: "12345678", profile: "admin" },
+  {
+    id: "cred-admin",
+    email: "demo@condofacil.com.br",
+    passwordHash: "ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f",
+    profile: "admin",
+  },
   {
     id: "cred-sindico",
     email: "demo@condofacil.com.br",
-    password: "12345678",
+    passwordHash: "ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f",
     profile: "sindico",
     membershipId: "mem-sindico",
     condominiumId: currentCondominiumId,
@@ -138,7 +190,7 @@ export const initialCredentials: LoginCredential[] = [
   {
     id: "cred-porteiro",
     email: "demo@condofacil.com.br",
-    password: "12345678",
+    passwordHash: "ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f",
     profile: "porteiro",
     membershipId: "mem-porteiro",
     condominiumId: currentCondominiumId,
@@ -146,7 +198,7 @@ export const initialCredentials: LoginCredential[] = [
   {
     id: "cred-morador",
     email: "demo@condofacil.com.br",
-    password: "12345678",
+    passwordHash: "ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f",
     profile: "morador",
     membershipId: "mem-mariana",
     condominiumId: currentCondominiumId,
@@ -154,7 +206,7 @@ export const initialCredentials: LoginCredential[] = [
   {
     id: "cred-paulo",
     email: "paulo@vistaazul.com.br",
-    password: "12345678",
+    passwordHash: "ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f",
     profile: "porteiro",
     membershipId: "mem-porteiro",
     condominiumId: currentCondominiumId,
@@ -162,9 +214,54 @@ export const initialCredentials: LoginCredential[] = [
   {
     id: "cred-mariana",
     email: "mariana@vistaazul.com.br",
-    password: "12345678",
+    passwordHash: "ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f",
     profile: "morador",
     membershipId: "mem-mariana",
     condominiumId: currentCondominiumId,
+  },
+];
+
+export const initialBlocks: Block[] = [
+  { id: "block-a", condominiumId: currentCondominiumId, name: "A", active: true },
+  { id: "block-b", condominiumId: currentCondominiumId, name: "B", active: true },
+  { id: "block-c", condominiumId: currentCondominiumId, name: "C", active: true },
+  { id: "block-jardins", condominiumId: "cond-jardins", name: "Torre Única", active: true },
+];
+
+export const initialUnits: Unit[] = [
+  {
+    id: "unit-a-101",
+    condominiumId: currentCondominiumId,
+    blockId: "block-a",
+    identifier: "101",
+    active: true,
+  },
+  {
+    id: "unit-a-302",
+    condominiumId: currentCondominiumId,
+    blockId: "block-a",
+    identifier: "302",
+    active: true,
+  },
+  {
+    id: "unit-b-804",
+    condominiumId: currentCondominiumId,
+    blockId: "block-b",
+    identifier: "804",
+    active: true,
+  },
+  {
+    id: "unit-c-1102",
+    condominiumId: currentCondominiumId,
+    blockId: "block-c",
+    identifier: "1102",
+    active: true,
+  },
+  {
+    id: "unit-j-12",
+    condominiumId: "cond-jardins",
+    blockId: "block-jardins",
+    identifier: "12",
+    active: true,
   },
 ];

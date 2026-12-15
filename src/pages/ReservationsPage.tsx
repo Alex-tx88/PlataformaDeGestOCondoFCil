@@ -1,109 +1,148 @@
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Users } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useOutletContext } from "react-router";
 import amenityImage from "../assets/condo-amenity.png";
-import {
-  Badge,
-  Button,
-  Card,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  Field,
-  inputClass,
-} from "../components/ui";
+import { Badge, Button, Card, Dialog, DialogContent, Field, inputClass } from "../components/ui";
+import { useTenant } from "../contexts/TenantContext";
+import { initialCommonAreas, initialReservations } from "../data/mock";
+import useLocalStorage from "../hooks/useLocalStorage";
 import { PageHeader } from "../layouts/AppShell";
-
-const spaces = [
-  {
-    name: "Salão de festas",
-    capacity: 80,
-    hours: "10h às 23h",
-    detail: "Eventos sociais e confraternizações",
-    position: "center 52%",
-  },
-  {
-    name: "Churrasqueira",
-    capacity: 30,
-    hours: "10h às 22h",
-    detail: "Churrasqueira, mesas e geladeira",
-    position: "left 48%",
-  },
-  {
-    name: "Espaço gourmet",
-    capacity: 24,
-    hours: "12h às 23h",
-    detail: "Cozinha equipada e ambiente climatizado",
-    position: "right 58%",
-  },
-  {
-    name: "Quadra esportiva",
-    capacity: 20,
-    hours: "7h às 22h",
-    detail: "Quadra poliesportiva com iluminação",
-    position: "center 68%",
-  },
-];
+import type { CommonArea, Reservation, Role } from "../types";
 
 export default function ReservationsPage() {
-  const [selected, setSelected] = useState<(typeof spaces)[0] | null>(null);
-  const [step, setStep] = useState(1);
-  const [toast, setToast] = useState(false);
-  const [month, setMonth] = useState(5);
-  const months = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto"];
-  const days = Array.from({ length: 35 }, (_, i) => i - 1);
+  const { role } = useOutletContext<{ role: Role }>();
+  const { currentTenant, currentMembership } = useTenant();
+  const [reservations, setReservations] = useLocalStorage<Reservation[]>(
+    "condofacil-reservations",
+    initialReservations,
+  );
+  const [allAreas] = useLocalStorage<CommonArea[]>("condofacil-common-areas", initialCommonAreas);
+  const spaces = allAreas.filter((item) => item.condominiumId === currentTenant?.id && item.active);
+  const [selectedArea, setSelectedArea] = useState<CommonArea | null>(null);
+  const [month, setMonth] = useState(
+    () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  );
+  const [view, setView] = useState<"Mês" | "Semana">("Mês");
+  const [message, setMessage] = useState("");
+  const tenantReservations = reservations.filter(
+    (item) =>
+      item.condominiumId === currentTenant?.id &&
+      (role !== "morador" || item.residentId === currentMembership?.id),
+  );
+  const days = useMemo(() => {
+    const start = new Date(month.getFullYear(), month.getMonth(), 1);
+    const total = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+    return [
+      ...Array(start.getDay()).fill(null),
+      ...Array.from({ length: total }, (_, index) => index + 1),
+    ];
+  }, [month]);
+  const updateStatus = (id: string, status: Reservation["status"]) =>
+    setReservations(reservations.map((item) => (item.id === id ? { ...item, status } : item)));
+
+  const saveReservation = (data: FormData) => {
+    if (!selectedArea || !currentTenant) return;
+    const date = String(data.get("date"));
+    const [startTime, endTime] = String(data.get("time")).split("|");
+    const conflict = reservations.some(
+      (item) =>
+        item.condominiumId === currentTenant.id &&
+        item.areaId === selectedArea.id &&
+        item.date === date &&
+        item.status !== "Cancelada" &&
+        startTime < item.endTime &&
+        endTime > item.startTime,
+    );
+    if (conflict) {
+      setMessage("Este horário já está ocupado. Selecione outro período.");
+      return;
+    }
+    const unitReservations = reservations.filter(
+      (item) =>
+        item.condominiumId === currentTenant.id &&
+        item.unit === `${currentMembership?.unit} - ${currentMembership?.block}` &&
+        item.date === date &&
+        item.status !== "Cancelada",
+    );
+    if (unitReservations.length >= selectedArea.maxReservationsPerUnit) {
+      setMessage("A unidade atingiu o limite demonstrativo de reservas para esta data.");
+      return;
+    }
+    const reservation: Reservation = {
+      id: `res-${crypto.randomUUID()}`,
+      condominiumId: currentTenant.id,
+      residentId: currentMembership?.id || "admin",
+      residentName: currentMembership?.name || "Administração",
+      unit: currentMembership?.unit
+        ? `${currentMembership.unit} - ${currentMembership.block}`
+        : "Administração",
+      areaId: selectedArea.id,
+      areaName: selectedArea.name,
+      date,
+      startTime,
+      endTime,
+      status: selectedArea.requiresApproval ? "Pendente" : "Aprovada",
+      requestedAt: new Date().toISOString(),
+    };
+    setReservations([...reservations, reservation]);
+    setSelectedArea(null);
+    setMessage(
+      selectedArea.requiresApproval ? "Reserva enviada para aprovação." : "Reserva confirmada.",
+    );
+  };
+
   return (
     <>
       <PageHeader
         title="Reservas de áreas comuns"
-        description="Consulte a disponibilidade e reserve seu espaço com poucos cliques."
+        description={`${currentTenant?.name || ""} • disponibilidade e regras atualizadas.`}
       />
-      {toast && (
-        <div className="fixed right-5 top-24 z-50 flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-xl">
+      {message && (
+        <div className="mb-5 flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-700">
           <Check size={17} />
-          Solicitação enviada com sucesso!
+          {message}
         </div>
       )}
       <div className="grid gap-5 xl:grid-cols-[1.35fr_.65fr]">
         <div>
-          <h3 className="mb-4 font-bold text-slate-900">Áreas disponíveis</h3>
+          <h3 className="mb-4 font-bold">Áreas disponíveis</h3>
           <div className="grid gap-4 md:grid-cols-2">
-            {spaces.map((space) => (
-              <Card key={space.name} className="group overflow-hidden">
-                <div className="h-36 overflow-hidden">
-                  <img
-                    src={amenityImage}
-                    alt={space.name}
-                    style={{ objectPosition: space.position }}
-                    className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                  />
-                </div>
+            {spaces.map((space, index) => (
+              <Card key={space.id} className="overflow-hidden">
+                <img
+                  src={amenityImage}
+                  alt={space.name}
+                  className="h-36 w-full object-cover"
+                  style={{ objectPosition: `${25 + index * 20}% center` }}
+                />
                 <div className="p-5">
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex justify-between gap-2">
                     <div>
-                      <h4 className="font-bold text-slate-900">{space.name}</h4>
-                      <p className="mt-1 text-xs text-slate-500">{space.detail}</p>
+                      <h4 className="font-bold">{space.name}</h4>
+                      <p className="mt-1 text-xs text-slate-500">{space.description}</p>
                     </div>
-                    <Badge tone="green">Disponível</Badge>
+                    <Badge tone="green">Ativa</Badge>
                   </div>
-                  <div className="mt-4 flex gap-4 text-xs font-medium text-slate-500">
-                    <span className="flex items-center gap-1.5">
-                      <Users size={15} />
+                  <div className="mt-4 flex gap-4 text-xs text-slate-500">
+                    <span className="flex gap-1">
+                      <Users size={14} />
                       Até {space.capacity}
                     </span>
-                    <span className="flex items-center gap-1.5">
-                      <Clock size={15} />
-                      {space.hours}
+                    <span className="flex gap-1">
+                      <Clock size={14} />
+                      {space.openingTime} às {space.closingTime}
                     </span>
                   </div>
+                  <p className="mt-3 text-xs text-slate-400">{space.rules}</p>
                   <Button
                     className="mt-4 w-full"
                     variant="secondary"
                     onClick={() => {
-                      setSelected(space);
-                      setStep(1);
+                      setSelectedArea(space);
+                      setMessage("");
                     }}
                   >
-                    Reservar espaço
+                    Reservar
                   </Button>
                 </div>
               </Card>
@@ -113,146 +152,172 @@ export default function ReservationsPage() {
         <Card className="h-fit p-5">
           <div className="flex items-center justify-between">
             <button
-              onClick={() => setMonth((m) => Math.max(0, m - 1))}
-              className="rounded-lg p-2 hover:bg-slate-100"
+              onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
             >
-              <ChevronLeft size={18} />
+              <ChevronLeft />
             </button>
-            <h3 className="font-bold">{months[month]} 2025</h3>
+            <h3 className="font-bold capitalize">
+              {month.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}
+            </h3>
             <button
-              onClick={() => setMonth((m) => Math.min(months.length - 1, m + 1))}
-              className="rounded-lg p-2 hover:bg-slate-100"
+              onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
             >
-              <ChevronRight size={18} />
+              <ChevronRight />
             </button>
           </div>
-          <div className="mt-5 grid grid-cols-7 text-center text-xs">
-            <>
-              {["D", "S", "T", "Q", "Q", "S", "S"].map((d, i) => (
-                <span key={i} className="pb-3 font-bold text-slate-400">
-                  {d}
-                </span>
-              ))}
-            </>
-            {days.map((d, i) => (
+          <div className="mt-4 flex rounded-lg bg-slate-100 p-1">
+            {(["Mês", "Semana"] as const).map((item) => (
               <button
-                key={i}
-                disabled={d < 1}
-                className={`aspect-square rounded-lg text-xs ${d === 18 ? "bg-blue-600 font-bold text-white" : d > 0 ? "hover:bg-blue-50" : ""}`}
+                key={item}
+                onClick={() => setView(item)}
+                className={`flex-1 rounded-md py-1.5 text-xs font-semibold ${view === item ? "bg-white shadow-sm" : ""}`}
               >
-                {d > 0 && d}
+                {item}
               </button>
             ))}
           </div>
-          <div className="mt-5 space-y-3 border-t border-slate-100 pt-5">
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Reservas em 18/06
-            </p>
-            <div className="rounded-xl bg-blue-50 p-3">
-              <p className="text-sm font-semibold text-blue-900">Salão de festas</p>
-              <p className="text-xs text-blue-600">18:00 — 22:00 • Confirmada</p>
-            </div>
-            <div className="rounded-xl bg-amber-50 p-3">
-              <p className="text-sm font-semibold text-amber-900">Churrasqueira</p>
-              <p className="text-xs text-amber-700">12:00 — 16:00 • Pendente</p>
-            </div>
+          <div className="mt-4 grid grid-cols-7 text-center text-xs">
+            {["D", "S", "T", "Q", "Q", "S", "S"].map((day, index) => (
+              <span className="pb-2 font-bold text-slate-400" key={`${day}-${index}`}>
+                {day}
+              </span>
+            ))}
+            {days.slice(0, view === "Semana" ? 7 : days.length).map((day, index) =>
+              day ? (
+                <div
+                  key={day}
+                  className={`relative grid aspect-square place-items-center rounded-lg ${tenantReservations.some((item) => new Date(`${item.date}T12:00`).getMonth() === month.getMonth() && new Date(`${item.date}T12:00`).getDate() === day) ? "bg-blue-50 font-bold text-blue-700" : ""}`}
+                >
+                  {day}
+                  {tenantReservations.some(
+                    (item) =>
+                      new Date(`${item.date}T12:00`).getMonth() === month.getMonth() &&
+                      new Date(`${item.date}T12:00`).getDate() === day,
+                  ) && <span className="absolute bottom-1 size-1 rounded-full bg-blue-600" />}
+                </div>
+              ) : (
+                <span key={`empty-${index}`} />
+              ),
+            )}
           </div>
         </Card>
       </div>
-      <Dialog open={!!selected} onOpenChange={(v) => !v && setSelected(null)}>
+      <Card className="mt-6 overflow-hidden">
+        <div className="border-b border-slate-100 p-5">
+          <h3 className="font-bold">
+            {role === "morador" ? "Minhas reservas" : "Reservas do condomínio"}
+          </h3>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[820px] text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-400">
+              <tr>
+                {["Morador", "Área", "Data", "Horário", "Situação", "Ações"].map((title) => (
+                  <th className="px-5 py-4" key={title}>
+                    {title}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {tenantReservations.map((item) => (
+                <tr key={item.id}>
+                  <td className="px-5 py-4">
+                    <p className="font-semibold">{item.residentName}</p>
+                    <p className="text-xs text-slate-400">{item.unit}</p>
+                  </td>
+                  <td className="px-5 py-4">{item.areaName}</td>
+                  <td className="px-5 py-4">
+                    {new Date(`${item.date}T12:00`).toLocaleDateString("pt-BR")}
+                  </td>
+                  <td className="px-5 py-4">
+                    {item.startTime} — {item.endTime}
+                  </td>
+                  <td className="px-5 py-4">
+                    <Badge
+                      tone={
+                        item.status === "Aprovada"
+                          ? "green"
+                          : item.status === "Pendente"
+                            ? "amber"
+                            : "red"
+                      }
+                    >
+                      {item.status}
+                    </Badge>
+                  </td>
+                  <td className="px-5 py-4">
+                    {role === "sindico" && item.status === "Pendente" ? (
+                      <div className="flex gap-2">
+                        <Button size="sm" onClick={() => updateStatus(item.id, "Aprovada")}>
+                          Aprovar
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => updateStatus(item.id, "Rejeitada")}
+                        >
+                          Rejeitar
+                        </Button>
+                      </div>
+                    ) : (
+                      item.status !== "Cancelada" && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => updateStatus(item.id, "Cancelada")}
+                        >
+                          Cancelar
+                        </Button>
+                      )
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <Dialog open={!!selectedArea} onOpenChange={(value) => !value && setSelectedArea(null)}>
         <DialogContent
-          title={`Reservar ${selected?.name}`}
-          description={`Etapa ${step} de 4 • Confirme os detalhes da sua solicitação.`}
+          title={`Reservar ${selectedArea?.name || ""}`}
+          description={
+            selectedArea?.requiresApproval
+              ? "Esta área exige aprovação do síndico."
+              : "A reserva será confirmada se não houver conflito."
+          }
         >
-          <div className="mb-7 flex gap-2">
-            {[1, 2, 3, 4].map((n) => (
-              <div
-                key={n}
-                className={`h-1.5 flex-1 rounded-full ${n <= step ? "bg-blue-600" : "bg-slate-100"}`}
-              />
-            ))}
-          </div>
-          {step === 1 && (
-            <div>
-              <p className="font-bold text-slate-800">{selected?.name}</p>
-              <p className="mt-2 text-sm text-slate-500">
-                Capacidade para {selected?.capacity} pessoas. É obrigatório respeitar as regras de
-                silêncio e deixar o espaço limpo após o uso.
-              </p>
-            </div>
-          )}
-          {step === 2 && (
-            <Field label="Selecione a data">
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              saveReservation(new FormData(event.currentTarget));
+            }}
+          >
+            <Field label="Data">
               <input
+                name="date"
                 type="date"
-                min="2025-06-19"
-                defaultValue="2025-06-22"
+                min={new Date().toISOString().slice(0, 10)}
+                required
                 className={inputClass}
               />
             </Field>
-          )}
-          {step === 3 && (
-            <div>
-              <p className="mb-3 text-sm font-semibold">Selecione o horário</p>
-              <div className="grid grid-cols-2 gap-2">
-                {["10:00 — 14:00", "14:00 — 18:00", "18:00 — 22:00", "19:00 — 23:00"].map(
-                  (time, i) => (
-                    <button
-                      disabled={i === 1}
-                      key={time}
-                      className={`rounded-xl border p-3 text-sm font-semibold ${i === 1 ? "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300 line-through" : i === 2 ? "border-blue-500 bg-blue-50 text-blue-700" : "border-slate-200 hover:border-blue-300"}`}
-                    >
-                      {time}
-                    </button>
-                  ),
-                )}
-              </div>
-              <p className="mt-3 text-xs text-slate-400">Horários riscados já estão reservados.</p>
+            <Field label="Horário">
+              <select name="time" className={inputClass}>
+                <option value="10:00|14:00">10:00 — 14:00</option>
+                <option value="14:00|18:00">14:00 — 18:00</option>
+                <option value="18:00|22:00">18:00 — 22:00</option>
+              </select>
+            </Field>
+            <div className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">
+              {selectedArea?.rules}
             </div>
-          )}
-          {step === 4 && (
-            <div className="rounded-xl bg-slate-50 p-5">
-              <h4 className="font-bold">Resumo da reserva</h4>
-              <dl className="mt-4 grid gap-3 text-sm">
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Área</dt>
-                  <dd className="font-semibold">{selected?.name}</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Data</dt>
-                  <dd className="font-semibold">22/06/2025</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Horário</dt>
-                  <dd className="font-semibold">18:00 — 22:00</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-slate-500">Aprovação</dt>
-                  <dd>
-                    <Badge tone="amber">Pendente</Badge>
-                  </dd>
-                </div>
-              </dl>
-            </div>
-          )}
-          <div className="mt-7 flex justify-between">
-            <Button variant="secondary" disabled={step === 1} onClick={() => setStep((s) => s - 1)}>
-              Voltar
+            <Button type="submit">
+              <CalendarDays size={16} />
+              Solicitar reserva
             </Button>
-            {step < 4 ? (
-              <Button onClick={() => setStep((s) => s + 1)}>Continuar</Button>
-            ) : (
-              <Button
-                onClick={() => {
-                  setSelected(null);
-                  setToast(true);
-                  setTimeout(() => setToast(false), 2500);
-                }}
-              >
-                Confirmar solicitação
-              </Button>
-            )}
-          </div>
+          </form>
         </DialogContent>
       </Dialog>
     </>

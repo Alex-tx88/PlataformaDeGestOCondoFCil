@@ -1,4 +1,4 @@
-import { Edit3, Megaphone, Plus, Trash2 } from "lucide-react";
+import { Check, Megaphone, Plus, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
 import {
   Badge,
@@ -15,12 +15,23 @@ import useLocalStorage from "../hooks/useLocalStorage";
 import { PageHeader } from "../layouts/AppShell";
 import type { Notice, Role } from "../types";
 import { useOutletContext } from "react-router";
+import { useTenant } from "../contexts/TenantContext";
 
 export default function NoticesPage() {
   const { role } = useOutletContext<{ role: Role }>();
+  const { currentTenant, currentMembership } = useTenant();
   const [items, setItems] = useLocalStorage<Notice[]>("condofacil-notices", initialNotices);
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("Todas");
   const admin = role === "sindico" || role === "admin";
+  const tenantItems = items
+    .filter((item) => item.condominiumId === currentTenant?.id)
+    .filter((item) => admin || item.status === "Publicado")
+    .filter((item) => category === "Todas" || item.category === category)
+    .filter((item) =>
+      `${item.title} ${item.description}`.toLowerCase().includes(query.toLowerCase()),
+    );
   return (
     <>
       <PageHeader
@@ -39,8 +50,29 @@ export default function NoticesPage() {
           ) : undefined
         }
       />
+      <Card className="mb-4 grid gap-3 p-4 md:grid-cols-[1fr_220px]">
+        <div className="relative">
+          <Search className="absolute left-3 top-3 text-slate-400" size={17} />
+          <input
+            className={`${inputClass} pl-10`}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Pesquisar comunicados..."
+          />
+        </div>
+        <select
+          className={inputClass}
+          value={category}
+          onChange={(event) => setCategory(event.target.value)}
+        >
+          <option>Todas</option>
+          {["Geral", "Manutenção", "Segurança", "Eventos", "Financeiro", "Outros"].map((item) => (
+            <option key={item}>{item}</option>
+          ))}
+        </select>
+      </Card>
       <div className="grid gap-4 lg:grid-cols-2">
-        {items.map((item) => (
+        {tenantItems.map((item) => (
           <Card key={item.id} className="p-5">
             <div className="flex items-start gap-4">
               <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600">
@@ -63,20 +95,47 @@ export default function NoticesPage() {
                 </div>
                 <p className="mt-3 text-sm leading-relaxed text-slate-500">{item.description}</p>
                 <div className="mt-4 flex items-center justify-between">
-                  <span className="text-xs text-slate-400">Publicado em {item.date}</span>
+                  <span className="text-xs text-slate-400">
+                    Publicado em {new Date(item.date).toLocaleDateString("pt-BR")}
+                  </span>
                   {admin && (
                     <div className="flex gap-1">
-                      <Button variant="ghost" size="sm">
-                        <Edit3 size={15} />
-                      </Button>
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => setItems(items.filter((n) => n.id !== item.id))}
+                        onClick={() =>
+                          setItems(
+                            items.map((notice) =>
+                              notice.id === item.id ? { ...notice, status: "Arquivado" } : notice,
+                            ),
+                          )
+                        }
                       >
                         <Trash2 size={15} />
                       </Button>
                     </div>
+                  )}
+                  {!admin && currentMembership && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={item.readBy?.includes(currentMembership.id)}
+                      onClick={() =>
+                        setItems(
+                          items.map((notice) =>
+                            notice.id === item.id
+                              ? {
+                                  ...notice,
+                                  readBy: [...(notice.readBy || []), currentMembership.id],
+                                }
+                              : notice,
+                          ),
+                        )
+                      }
+                    >
+                      <Check size={15} />
+                      {item.readBy?.includes(currentMembership.id) ? "Lido" : "Marcar como lido"}
+                    </Button>
                   )}
                 </div>
               </div>
@@ -97,10 +156,16 @@ export default function NoticesPage() {
               setItems([
                 {
                   id: Date.now(),
+                  condominiumId: currentTenant?.id || "",
                   title: String(f.get("title")),
                   description: String(f.get("description")),
+                  category: String(f.get("category")) as Notice["category"],
                   priority: String(f.get("priority")) as Notice["priority"],
-                  date: "18/06/2025",
+                  date: new Date().toISOString(),
+                  expiresAt: String(f.get("expiresAt")),
+                  audience: String(f.get("audience")),
+                  status: "Publicado",
+                  readBy: currentMembership ? [currentMembership.id] : [],
                 },
                 ...items,
               ]);
@@ -114,6 +179,24 @@ export default function NoticesPage() {
               <textarea required name="description" className={`${inputClass} h-28 py-3`} />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Categoria">
+                <select name="category" className={inputClass}>
+                  {["Geral", "Manutenção", "Segurança", "Eventos", "Financeiro", "Outros"].map(
+                    (category) => (
+                      <option key={category}>{category}</option>
+                    ),
+                  )}
+                </select>
+              </Field>
+              <Field label="Público">
+                <select name="audience" className={inputClass}>
+                  <option>Todos</option>
+                  <option>Moradores</option>
+                  <option>Funcionários</option>
+                </select>
+              </Field>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Prioridade">
                 <select name="priority" className={inputClass}>
                   <option>Baixa</option>
@@ -122,7 +205,12 @@ export default function NoticesPage() {
                 </select>
               </Field>
               <Field label="Período de publicação">
-                <input type="date" className={inputClass} defaultValue="2025-06-18" />
+                <input
+                  name="expiresAt"
+                  type="date"
+                  className={inputClass}
+                  defaultValue={new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)}
+                />
               </Field>
             </div>
             <div className="flex justify-end gap-2">

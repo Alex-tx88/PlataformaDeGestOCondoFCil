@@ -1,9 +1,9 @@
 import { Building2, Check, Eye, EyeOff, LockKeyhole, Mail, Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Button, inputClass } from "../components/ui";
+import { useAuth } from "../contexts/AuthContext";
 import { roleLabels } from "../data/mock";
-import useTenantData from "../hooks/useTenantData";
 import type { Role } from "../types";
 
 const roles: { id: Role; helper: string }[] = [
@@ -19,11 +19,12 @@ export default function LoginPage() {
   const [email, setEmail] = useState("demo@condofacil.com.br");
   const [password, setPassword] = useState("12345678");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [darkMode, setDarkMode] = useState(
     () => localStorage.getItem("condofacil-theme") === "dark",
   );
   const navigate = useNavigate();
-  const { credentials } = useTenantData();
+  const { login } = useAuth();
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
@@ -76,22 +77,22 @@ export default function LoginPage() {
       <section className="flex items-center justify-center bg-white p-5 transition-colors dark:bg-slate-950 md:p-10">
         <form
           className="w-full max-w-[480px]"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            const credential = credentials.find(
-              (item) =>
-                item.email.toLowerCase() === email.trim().toLowerCase() &&
-                item.password === password &&
-                item.profile === role,
-            );
-            if (!credential) {
-              setError("E-mail, senha ou perfil de acesso inválido.");
-              return;
+            setSubmitting(true);
+            try {
+              await login(email, password, role);
+              setError("");
+              navigate(`/${role}`);
+            } catch (loginError) {
+              setError(
+                loginError instanceof Error
+                  ? loginError.message
+                  : "Não foi possível entrar. Tente novamente.",
+              );
+            } finally {
+              setSubmitting(false);
             }
-            setError("");
-            localStorage.setItem("condofacil-role", credential.profile);
-            localStorage.setItem("condofacil-credential-id", credential.id);
-            navigate(`/${credential.profile}`);
           }}
         >
           <div className="mb-9 flex items-center gap-3 lg:hidden">
@@ -128,9 +129,9 @@ export default function LoginPage() {
             <label className="grid gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
               <span className="flex justify-between">
                 Senha
-                <a className="font-medium text-blue-600 hover:underline" href="#">
+                <Link className="font-medium text-blue-600 hover:underline" to="/recuperar-senha">
                   Esqueci minha senha
-                </a>
+                </Link>
               </span>
               <div className="relative">
                 <LockKeyhole className="absolute left-3.5 top-3.5 text-slate-400" size={18} />
@@ -181,8 +182,8 @@ export default function LoginPage() {
               ))}
             </div>
           </div>
-          <Button className="mt-7 w-full" type="submit">
-            Entrar no CondoFácil
+          <Button className="mt-7 w-full" type="submit" disabled={submitting}>
+            {submitting ? "Validando acesso..." : "Entrar no CondoFácil"}
           </Button>
           <p className="mt-8 text-center text-xs text-slate-400">
             Ambiente demonstrativo • Seus dados estão protegidos

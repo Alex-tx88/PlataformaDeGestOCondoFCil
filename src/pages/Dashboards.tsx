@@ -28,6 +28,16 @@ import StatCard from "../components/StatCard";
 import { Badge, Button, Card } from "../components/ui";
 import { PageHeader } from "../layouts/AppShell";
 import type { Role } from "../types";
+import { useTenant } from "../contexts/TenantContext";
+import useTenantData from "../hooks/useTenantData";
+import useLocalStorage from "../hooks/useLocalStorage";
+import {
+  initialNotices,
+  initialPackages,
+  initialRequests,
+  initialReservations,
+} from "../data/mock";
+import type { Notice, Package as CondoPackage, Reservation, ServiceRequest } from "../types";
 
 const deliveries = [
   { day: "Seg", value: 8 },
@@ -69,11 +79,47 @@ function ChartCard({
 }
 
 export function ManagerDashboard() {
+  const { currentTenant } = useTenant();
+  const { memberships, units } = useTenantData();
+  const [packages] = useLocalStorage<CondoPackage[]>("condofacil-packages-v2", initialPackages);
+  const [reservations] = useLocalStorage<Reservation[]>(
+    "condofacil-reservations",
+    initialReservations,
+  );
+  const [serviceRequests] = useLocalStorage<ServiceRequest[]>(
+    "condofacil-requests",
+    initialRequests,
+  );
+  const [notices] = useLocalStorage<Notice[]>("condofacil-notices", initialNotices);
+  const tenantId = currentTenant?.id;
+  const activeResidents = memberships.filter(
+    (item) => item.condominiumId === tenantId && item.role === "Morador" && item.active,
+  ).length;
+  const employees = memberships.filter(
+    (item) =>
+      item.condominiumId === tenantId &&
+      (item.role === "Porteiro" || item.role === "Funcionário") &&
+      item.active,
+  ).length;
+  const tenantUnits = units.filter((item) => item.condominiumId === tenantId && item.active).length;
+  const pendingPackages = packages.filter(
+    (item) =>
+      item.condominiumId === tenantId && item.status !== "Retirada" && item.status !== "Cancelada",
+  ).length;
+  const pendingReservations = reservations.filter(
+    (item) => item.condominiumId === tenantId && item.status === "Pendente",
+  ).length;
+  const openRequests = serviceRequests.filter(
+    (item) => item.condominiumId === tenantId && !["Concluída", "Cancelada"].includes(item.status),
+  ).length;
+  const publishedNotices = notices.filter(
+    (item) => item.condominiumId === tenantId && item.status === "Publicado",
+  ).length;
   return (
     <>
       <PageHeader
         title="Olá, Roberto!"
-        description="Veja o que está acontecendo hoje no Condomínio Vista Azul."
+        description={`Indicadores calculados para ${currentTenant?.name || "o condomínio selecionado"}.`}
         action={
           <Button asChild>
             <Link to="encomendas">
@@ -83,26 +129,27 @@ export function ManagerDashboard() {
           </Button>
         }
       />
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <StatCard label="Moradores" value={286} icon={Users} trend="+4,2%" />
-        <StatCard label="Unidades" value={120} icon={Building2} tone="violet" />
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
+        <StatCard label="Moradores ativos" value={activeResidents} icon={Users} />
+        <StatCard label="Funcionários" value={employees} icon={Users} tone="green" />
+        <StatCard label="Unidades" value={tenantUnits} icon={Building2} tone="violet" />
+        <StatCard label="Aguardando retirada" value={pendingPackages} icon={Package} tone="amber" />
         <StatCard
-          label="Aguardando retirada"
-          value={18}
-          icon={Package}
-          tone="amber"
-          trend="+3 hoje"
+          label="Reservas pendentes"
+          value={pendingReservations}
+          icon={CalendarCheck}
+          tone="blue"
         />
-        <StatCard label="Reservas pendentes" value={7} icon={CalendarCheck} tone="blue" />
         <StatCard
           label="Solicitações abertas"
-          value={8}
+          value={openRequests}
           icon={ClipboardCheck}
           tone="rose"
-          trend="-12%"
-          trendDown
         />
       </div>
+      <p className="mt-3 text-xs text-slate-400">
+        {publishedNotices} comunicados publicados neste condomínio.
+      </p>
       <div className="mt-6 grid gap-5 xl:grid-cols-3">
         <ChartCard title="Encomendas recebidas" subtitle="Últimos 7 dias">
           <ResponsiveContainer width="100%" height="100%">
@@ -249,6 +296,19 @@ function QuickActions() {
 }
 
 export function DoormanDashboard() {
+  const { currentTenant } = useTenant();
+  const [packages] = useLocalStorage<CondoPackage[]>("condofacil-packages-v2", initialPackages);
+  const tenantPackages = packages.filter((item) => item.condominiumId === currentTenant?.id);
+  const today = new Date().toDateString();
+  const receivedToday = tenantPackages.filter(
+    (item) => new Date(item.receivedAt).toDateString() === today,
+  ).length;
+  const deliveredToday = tenantPackages.filter(
+    (item) => item.pickedUpAt && new Date(item.pickedUpAt).toDateString() === today,
+  ).length;
+  const pending = tenantPackages.filter(
+    (item) => item.status !== "Retirada" && item.status !== "Cancelada",
+  ).length;
   return (
     <>
       <PageHeader
@@ -264,9 +324,14 @@ export function DoormanDashboard() {
         }
       />
       <div className="grid gap-4 md:grid-cols-3">
-        <StatCard label="Aguardando retirada" value={18} icon={Package} tone="amber" />
-        <StatCard label="Recebidas hoje" value={6} icon={Package} />
-        <StatCard label="Entregues hoje" value={11} icon={ClipboardCheck} tone="green" />
+        <StatCard label="Aguardando retirada" value={pending} icon={Package} tone="amber" />
+        <StatCard label="Recebidas hoje" value={receivedToday} icon={Package} />
+        <StatCard
+          label="Entregues hoje"
+          value={deliveredToday}
+          icon={ClipboardCheck}
+          tone="green"
+        />
       </div>
       <div className="mt-6">
         <RecentActivities />
@@ -276,6 +341,40 @@ export function DoormanDashboard() {
 }
 
 export function ResidentDashboard() {
+  const { currentTenant, currentMembership } = useTenant();
+  const [packages] = useLocalStorage<CondoPackage[]>("condofacil-packages-v2", initialPackages);
+  const [reservations] = useLocalStorage<Reservation[]>(
+    "condofacil-reservations",
+    initialReservations,
+  );
+  const [notices] = useLocalStorage<Notice[]>("condofacil-notices", initialNotices);
+  const [serviceRequests] = useLocalStorage<ServiceRequest[]>(
+    "condofacil-requests",
+    initialRequests,
+  );
+  const pendingPackages = packages.filter(
+    (item) =>
+      item.condominiumId === currentTenant?.id &&
+      (item.residentId === currentMembership?.id || item.resident === currentMembership?.name) &&
+      item.status !== "Retirada" &&
+      item.status !== "Cancelada",
+  ).length;
+  const upcoming = reservations.filter(
+    (item) =>
+      item.condominiumId === currentTenant?.id &&
+      item.residentId === currentMembership?.id &&
+      new Date(`${item.date}T23:59`) >= new Date() &&
+      item.status !== "Cancelada",
+  ).length;
+  const recentNotices = notices.filter(
+    (item) => item.condominiumId === currentTenant?.id && item.status === "Publicado",
+  ).length;
+  const openRequests = serviceRequests.filter(
+    (item) =>
+      item.condominiumId === currentTenant?.id &&
+      item.residentId === currentMembership?.id &&
+      !["Concluída", "Cancelada"].includes(item.status),
+  ).length;
   return (
     <>
       <PageHeader
@@ -302,10 +401,25 @@ export function ResidentDashboard() {
         </div>
       </Card>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Encomendas para retirar" value={2} icon={Package} tone="amber" />
-        <StatCard label="Próximas reservas" value={1} icon={CalendarCheck} />
-        <StatCard label="Comunicados recentes" value={3} icon={Megaphone} tone="violet" />
-        <StatCard label="Solicitações em andamento" value={1} icon={ClipboardCheck} tone="green" />
+        <StatCard
+          label="Encomendas para retirar"
+          value={pendingPackages}
+          icon={Package}
+          tone="amber"
+        />
+        <StatCard label="Próximas reservas" value={upcoming} icon={CalendarCheck} />
+        <StatCard
+          label="Comunicados recentes"
+          value={recentNotices}
+          icon={Megaphone}
+          tone="violet"
+        />
+        <StatCard
+          label="Solicitações em andamento"
+          value={openRequests}
+          icon={ClipboardCheck}
+          tone="green"
+        />
       </div>
       <div className="mt-6 grid gap-5 xl:grid-cols-2">
         <Card className="p-5">
@@ -334,6 +448,10 @@ export function ResidentDashboard() {
 }
 
 export function AdminDashboard() {
+  const { condominiums, memberships } = useTenantData();
+  const activeCondos = condominiums.filter((item) => item.status === "Ativo").length;
+  const pendingCondos = condominiums.filter((item) => item.status === "Pendente").length;
+  const totalUnits = condominiums.reduce((total, item) => total + item.units, 0);
   const growth = [
     { m: "Jan", v: 42 },
     { m: "Fev", v: 48 },
@@ -349,7 +467,7 @@ export function AdminDashboard() {
         description="Acompanhe os principais indicadores do CondoFácil."
         action={
           <Button asChild>
-            <Link to="condominios">
+            <Link to="condominios/novo">
               <Plus size={17} />
               Novo condomínio
             </Link>
@@ -357,10 +475,11 @@ export function AdminDashboard() {
         }
       />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <StatCard label="Condomínios" value={78} icon={Building2} trend="+13%" />
-        <StatCard label="Unidades gerenciadas" value="6.840" icon={Users} tone="violet" />
-        <StatCard label="Assinaturas ativas" value={73} icon={WalletCards} tone="green" />
-        <StatCard label="Pendentes" value={5} icon={CircleAlert} tone="amber" />
+        <StatCard label="Condomínios" value={condominiums.length} icon={Building2} />
+        <StatCard label="Unidades gerenciadas" value={totalUnits} icon={Users} tone="violet" />
+        <StatCard label="Assinaturas ativas" value={activeCondos} icon={WalletCards} tone="green" />
+        <StatCard label="Pendentes" value={pendingCondos} icon={CircleAlert} tone="amber" />
+        <StatCard label="Usuários vinculados" value={memberships.length} icon={Users} tone="blue" />
         <StatCard
           label="Receita recorrente"
           value="R$ 94,8 mil"

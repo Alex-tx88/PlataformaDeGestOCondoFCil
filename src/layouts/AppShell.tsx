@@ -24,11 +24,14 @@ import {
   UserCog,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, NavLink, Outlet, useLocation, useParams } from "react-router";
-import type { Role } from "../types";
+import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router";
+import type { AppNotification, Role } from "../types";
 import { roleLabels } from "../data/mock";
+import { initialNotifications } from "../data/mock";
 import { Button, cn, Dialog, DialogContent, Field, inputClass } from "../components/ui";
 import useLocalStorage from "../hooks/useLocalStorage";
+import { useAuth } from "../contexts/AuthContext";
+import { useTenant } from "../contexts/TenantContext";
 
 const menus: Record<Role, { label: string; to: string; icon: typeof Home }[]> = {
   sindico: [
@@ -88,7 +91,11 @@ function Logo() {
 export default function AppShell({ role: forcedRole }: { role?: Role }) {
   const { role: routeRole } = useParams();
   const typedRole = forcedRole || (routeRole as Role) || "sindico";
+  const { logout } = useAuth();
+  const { currentTenant, currentMembership, availableTenants, selectTenant, hasPermission } =
+    useTenant();
   const location = useLocation();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -96,9 +103,9 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
   const [darkMode, setDarkMode] = useState(
     () => localStorage.getItem("condofacil-theme") === "dark",
   );
-  const [readNotifications, setReadNotifications] = useLocalStorage<number[]>(
-    "condofacil-read-notifications",
-    [],
+  const [allNotifications, setAllNotifications] = useLocalStorage<AppNotification[]>(
+    "condofacil-notifications",
+    initialNotifications,
   );
   const [profiles, setProfiles] = useLocalStorage<Record<Role, { name: string; email: string }>>(
     "condofacil-profiles",
@@ -111,28 +118,23 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
   );
   const activeLabel =
     menus[typedRole]?.find((item) => location.pathname.endsWith(item.to))?.label || "Visão geral";
-  const notifications = [
-    {
-      id: 1,
-      title: "Nova encomenda recebida",
-      detail: "Uma encomenda foi registrada para a unidade 804-B.",
-      time: "Há 18 min",
-    },
-    {
-      id: 2,
-      title: "Reserva aguardando aprovação",
-      detail: "O Salão de Festas foi solicitado para 22/06.",
-      time: "Há 42 min",
-    },
-    {
-      id: 3,
-      title: "Nova solicitação aberta",
-      detail: "Manutenção da iluminação no corredor do 8º andar.",
-      time: "Há 1 hora",
-    },
-  ];
-  const unreadCount = notifications.filter((item) => !readNotifications.includes(item.id)).length;
+  const notifications = allNotifications.filter(
+    (item) =>
+      item.condominiumId === currentTenant?.id &&
+      (!item.membershipId || item.membershipId === currentMembership?.id),
+  );
+  const unreadCount = notifications.filter((item) => !item.read).length;
   const currentProfile = profiles[typedRole];
+  const visibleMenu =
+    typedRole === "porteiro"
+      ? menus[typedRole].filter(
+          (item) =>
+            item.to === "" ||
+            hasPermission("Encomendas") ||
+            hasPermission("Registrar encomendas") ||
+            hasPermission("Consultar encomendas"),
+        )
+      : menus[typedRole];
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
@@ -162,7 +164,7 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
         </p>
       </div>
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 pb-5">
-        {menus[typedRole].map((item) => {
+        {visibleMenu.map((item) => {
           const Icon = item.icon;
           return (
             <NavLink
@@ -198,7 +200,7 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
             <p className="truncate text-sm font-semibold text-white">{currentProfile.name}</p>
             <p className="truncate text-xs text-slate-400">{roleLabels[typedRole]}</p>
           </div>
-          <Link to="/" title="Sair">
+          <Link to="/" title="Sair" onClick={logout}>
             <LogOut size={17} />
           </Link>
         </div>
@@ -228,8 +230,25 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
             >
               <Menu size={20} />
             </button>
-            <div>
-              <p className="text-xs font-medium text-slate-400">Condomínio Vista Azul</p>
+            <div className="min-w-0">
+              {typedRole !== "admin" && availableTenants.length > 1 ? (
+                <select
+                  value={currentTenant?.id || ""}
+                  onChange={(event) => selectTenant(event.target.value)}
+                  className="max-w-[180px] cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-blue-600 outline-none dark:text-blue-400 sm:max-w-[280px]"
+                  aria-label="Selecionar condomínio"
+                >
+                  {availableTenants.map((tenant) => (
+                    <option key={tenant.id} value={tenant.id}>
+                      {tenant.name} • {tenant.address.split("•")[1]?.trim()}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="truncate text-xs font-medium text-slate-400">
+                  {typedRole === "admin" ? "Visão global da plataforma" : currentTenant?.name}
+                </p>
+              )}
               <h1 className="text-lg font-bold text-slate-900 dark:text-white">{activeLabel}</h1>
             </div>
           </div>
@@ -266,7 +285,15 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
                       <p className="text-xs text-slate-400">{unreadCount} não lidas</p>
                     </div>
                     <button
-                      onClick={() => setReadNotifications(notifications.map((item) => item.id))}
+                      onClick={() =>
+                        setAllNotifications(
+                          allNotifications.map((item) =>
+                            item.condominiumId === currentTenant?.id
+                              ? { ...item, read: true }
+                              : item,
+                          ),
+                        )
+                      }
                       className="text-xs font-semibold text-blue-600 hover:underline"
                     >
                       Marcar todas como lidas
@@ -274,15 +301,21 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
                   </div>
                   <div className="max-h-[360px] overflow-y-auto">
                     {notifications.map((item) => {
-                      const unread = !readNotifications.includes(item.id);
+                      const unread = !item.read;
                       return (
                         <button
                           key={item.id}
-                          onClick={() =>
-                            setReadNotifications((current) =>
-                              current.includes(item.id) ? current : [...current, item.id],
-                            )
-                          }
+                          onClick={() => {
+                            setAllNotifications(
+                              allNotifications.map((notification) =>
+                                notification.id === item.id
+                                  ? { ...notification, read: true }
+                                  : notification,
+                              ),
+                            );
+                            setNotificationsOpen(false);
+                            navigate(item.route);
+                          }}
                           className={cn(
                             "flex w-full gap-3 border-b border-slate-100 p-4 text-left transition hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800",
                             unread && "bg-blue-50/60 dark:bg-blue-950/20",
@@ -299,10 +332,13 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
                               {item.title}
                             </span>
                             <span className="mt-1 block text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                              {item.detail}
+                              {item.message}
                             </span>
                             <span className="mt-2 block text-[11px] font-medium text-blue-600">
-                              {item.time}
+                              {new Date(item.createdAt).toLocaleString("pt-BR", {
+                                dateStyle: "short",
+                                timeStyle: "short",
+                              })}
                             </span>
                           </span>
                         </button>
@@ -350,6 +386,7 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
                   </button>
                   <Link
                     to="/"
+                    onClick={logout}
                     className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
                   >
                     <LogOut size={17} />

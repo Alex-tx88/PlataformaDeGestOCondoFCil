@@ -14,13 +14,23 @@ import { initialRequests } from "../data/mock";
 import useLocalStorage from "../hooks/useLocalStorage";
 import { PageHeader } from "../layouts/AppShell";
 import type { RequestStatus, ServiceRequest } from "../types";
+import { useTenant } from "../contexts/TenantContext";
 
 export default function RequestsPage() {
+  const { currentTenant, currentMembership } = useTenant();
   const [items, setItems] = useLocalStorage<ServiceRequest[]>(
     "condofacil-requests",
     initialRequests,
   );
   const [open, setOpen] = useState(false);
+  const tenantItems = items.filter(
+    (item) =>
+      item.condominiumId === currentTenant?.id &&
+      (!currentMembership ||
+        currentMembership.role !== "Morador" ||
+        !item.residentId ||
+        item.residentId === currentMembership.id),
+  );
   const cycle = (status: RequestStatus): RequestStatus =>
     status === "Aberta" ? "Em andamento" : status === "Em andamento" ? "Concluída" : "Aberta";
   return (
@@ -36,7 +46,7 @@ export default function RequestsPage() {
         }
       />
       <div className="grid gap-4">
-        {items.map((item) => (
+        {tenantItems.map((item) => (
           <Card key={item.id} className="p-5">
             <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
               <div className="flex gap-4">
@@ -92,12 +102,16 @@ export default function RequestsPage() {
               setItems([
                 {
                   id: Date.now(),
+                  condominiumId: currentTenant?.id || "",
+                  residentId:
+                    currentMembership?.role === "Morador" ? currentMembership.id : undefined,
                   title: String(f.get("title")),
                   description: String(f.get("description")),
                   category: String(f.get("category")),
-                  openedAt: "18/06/2025",
+                  openedAt: new Date().toISOString(),
                   owner: "A definir",
                   status: "Aberta",
+                  comments: [],
                 },
                 ...items,
               ]);
