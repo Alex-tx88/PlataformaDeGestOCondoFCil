@@ -57,7 +57,7 @@ export default function LoginPage() {
           onSubmit={(e) => {
             e.preventDefault();
             localStorage.setItem("condofacil-role", role);
-            navigate(`/app/${role}`);
+            navigate(`/${role}`);
           }}
         >
           <div className="mb-9 flex items-center gap-3 lg:hidden">

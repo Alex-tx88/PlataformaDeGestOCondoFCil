@@ -1,59 +1,43 @@
-import { Building2, Plus, Save, Upload } from "lucide-react";
+import { Building2, ChevronRight, Plus, Save, ShieldCheck, Upload } from "lucide-react";
+import { Link, useSearchParams } from "react-router";
 import { Badge, Button, Card, Field, inputClass } from "../components/ui";
+import useTenantData from "../hooks/useTenantData";
 import { PageHeader } from "../layouts/AppShell";
 
-const condos = [
-  [
-    "Residencial Vista Azul",
-    "12.345.678/0001-90",
-    "São Paulo - SP",
-    "120",
-    "Profissional",
-    "Ativa",
-    "12/01/2024",
-  ],
-  [
-    "Edifício Jardins",
-    "23.456.789/0001-12",
-    "Campinas - SP",
-    "84",
-    "Essencial",
-    "Ativa",
-    "04/03/2024",
-  ],
-  [
-    "Condomínio Costa Bela",
-    "34.567.890/0001-34",
-    "Santos - SP",
-    "156",
-    "Profissional",
-    "Pendente",
-    "18/05/2025",
-  ],
-  [
-    "Residencial Aurora",
-    "45.678.901/0001-56",
-    "Curitiba - PR",
-    "64",
-    "Essencial",
-    "Ativa",
-    "20/08/2024",
-  ],
-];
-
 export function CondosPage() {
+  const { condominiums } = useTenantData();
+  const [params] = useSearchParams();
   return (
     <>
       <PageHeader
         title="Condomínios"
         description="Gerencie os clientes cadastrados na plataforma."
         action={
-          <Button>
-            <Plus size={17} />
-            Novo condomínio
+          <Button asChild>
+            <Link to="novo">
+              <Plus size={17} />
+              Novo condomínio
+            </Link>
           </Button>
         }
       />
+      {params.get("criado") === "1" && (
+        <div className="mb-5 flex flex-col justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700 sm:flex-row sm:items-center">
+          <div>
+            <p className="font-semibold">
+              Condomínio criado e convite do primeiro síndico enviado.
+            </p>
+            <p className="mt-1 text-xs">
+              Na demonstração, abra o convite para confirmar os dados e definir a senha.
+            </p>
+          </div>
+          {params.get("convite") && (
+            <Button asChild size="sm">
+              <Link to={`/ativar-convite/${params.get("convite")}`}>Abrir convite de ativação</Link>
+            </Button>
+          )}
+        </div>
+      )}
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[960px] text-left text-sm">
@@ -75,25 +59,34 @@ export function CondosPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {condos.map((row) => (
-                <tr key={row[0]} className="hover:bg-slate-50">
+              {condominiums.map((condo) => (
+                <tr key={condo.id} className="hover:bg-slate-50">
                   <td className="px-5 py-4">
                     <div className="flex items-center gap-3">
                       <span className="grid size-9 place-items-center rounded-lg bg-blue-50 text-blue-600">
                         <Building2 size={17} />
                       </span>
-                      <span className="font-semibold text-slate-800">{row[0]}</span>
+                      <span className="font-semibold text-slate-800">{condo.name}</span>
                     </div>
                   </td>
-                  {row.slice(1).map((cell, i) => (
-                    <td key={cell} className="px-5 py-4 text-slate-500">
-                      {i === 4 ? (
-                        <Badge tone={cell === "Ativa" ? "green" : "amber"}>{cell}</Badge>
-                      ) : (
-                        cell
-                      )}
-                    </td>
-                  ))}
+                  <td className="px-5 py-4 text-slate-500">{condo.cnpj}</td>
+                  <td className="px-5 py-4 text-slate-500">{condo.address}</td>
+                  <td className="px-5 py-4 text-slate-500">{condo.units}</td>
+                  <td className="px-5 py-4 text-slate-500">{condo.plan}</td>
+                  <td className="px-5 py-4">
+                    <Badge
+                      tone={
+                        condo.status === "Ativo"
+                          ? "green"
+                          : condo.status === "Pendente"
+                            ? "amber"
+                            : "red"
+                      }
+                    >
+                      {condo.status}
+                    </Badge>
+                  </td>
+                  <td className="px-5 py-4 text-slate-500">{condo.createdAt}</td>
                 </tr>
               ))}
             </tbody>
@@ -163,6 +156,26 @@ export function SettingsPage() {
             <Toggle label="Integração com WhatsApp" />
             <Toggle label="Resumo semanal por e-mail" checked />
           </SettingsSection>
+          <Card className="p-6">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="flex gap-3">
+                <span className="grid size-10 place-items-center rounded-xl bg-blue-50 text-blue-600">
+                  <ShieldCheck size={19} />
+                </span>
+                <div>
+                  <h3 className="font-bold">Responsáveis pela administração</h3>
+                  <p className="mt-1 text-sm text-slate-500">
+                    Consulte o síndico atual ou transfira a responsabilidade.
+                  </p>
+                </div>
+              </div>
+              <Button asChild variant="secondary">
+                <Link to="responsaveis">
+                  Gerenciar <ChevronRight size={16} />
+                </Link>
+              </Button>
+            </div>
+          </Card>
         </div>
         <Card className="h-fit p-5">
           <h3 className="font-bold">Logotipo</h3>

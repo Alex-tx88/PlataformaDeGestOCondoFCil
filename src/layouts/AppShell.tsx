@@ -33,9 +33,11 @@ import useLocalStorage from "../hooks/useLocalStorage";
 const menus: Record<Role, { label: string; to: string; icon: typeof Home }[]> = {
   sindico: [
     { label: "Visão geral", to: "", icon: LayoutDashboard },
+    { label: "Usuários e acessos", to: "usuarios", icon: ShieldCheck },
     { label: "Moradores", to: "moradores", icon: Users },
     { label: "Unidades", to: "unidades", icon: Building2 },
     { label: "Funcionários", to: "funcionarios", icon: UserCog },
+    { label: "Convites", to: "convites", icon: MessageSquareText },
     { label: "Encomendas", to: "encomendas", icon: Package },
     { label: "Reservas", to: "reservas", icon: CalendarDays },
     { label: "Áreas comuns", to: "areas", icon: Home },
@@ -83,9 +85,9 @@ function Logo() {
   );
 }
 
-export default function AppShell() {
-  const { role = "sindico" } = useParams();
-  const typedRole = role as Role;
+export default function AppShell({ role: forcedRole }: { role?: Role }) {
+  const { role: routeRole } = useParams();
+  const typedRole = forcedRole || (routeRole as Role) || "sindico";
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);

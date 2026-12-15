@@ -29,3 +29,47 @@ export interface Notice {
   priority: "Alta" | "Média" | "Baixa";
   date: string;
 }
+
+export type CondominiumStatus = "Ativo" | "Pendente" | "Suspenso";
+export type InviteStatus = "Pendente" | "Aceito" | "Expirado" | "Cancelado";
+export type TenantRole = "Síndico" | "Porteiro" | "Funcionário" | "Morador";
+
+export interface Condominium {
+  id: string;
+  name: string;
+  cnpj: string;
+  address: string;
+  phone: string;
+  units: number;
+  plan: "Essencial" | "Profissional" | "Enterprise";
+  status: CondominiumStatus;
+  createdAt: string;
+}
+
+export interface Membership {
+  id: string;
+  condominiumId: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: TenantRole;
+  jobTitle?: string;
+  block?: string;
+  unit?: string;
+  relation?: "Proprietário" | "Inquilino" | "Dependente";
+  permissions?: string[];
+  active: boolean;
+}
+
+export interface Invite {
+  id: string;
+  condominiumId: string;
+  membershipId: string;
+  recipientName: string;
+  email: string;
+  role: TenantRole;
+  status: InviteStatus;
+  sentAt: string;
+  expiresAt: string;
+  token: string;
+}
