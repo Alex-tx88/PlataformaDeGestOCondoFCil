@@ -4,19 +4,23 @@ import { useOutletContext } from "react-router";
 import amenityImage from "../assets/condo-amenity.png";
 import { Badge, Button, Card, Dialog, DialogContent, Field, inputClass } from "../components/ui";
 import { useTenant } from "../contexts/TenantContext";
-import { initialCommonAreas, initialReservations } from "../data/mock";
+import { initialCommonAreas, initialNotifications, initialReservations } from "../data/mock";
 import useLocalStorage from "../hooks/useLocalStorage";
 import { PageHeader } from "../layouts/AppShell";
-import type { CommonArea, Reservation, Role } from "../types";
+import type { AppNotification, CommonArea, Reservation, Role } from "../types";
 
 export default function ReservationsPage() {
   const { role } = useOutletContext<{ role: Role }>();
-  const { currentTenant, currentMembership } = useTenant();
+  const { currentTenant, currentMembership, hasPermission } = useTenant();
   const [reservations, setReservations] = useLocalStorage<Reservation[]>(
     "condofacil-reservations",
     initialReservations,
   );
   const [allAreas] = useLocalStorage<CommonArea[]>("condofacil-common-areas", initialCommonAreas);
+  const [notifications, setNotifications] = useLocalStorage<AppNotification[]>(
+    "condofacil-notifications",
+    initialNotifications,
+  );
   const spaces = allAreas.filter((item) => item.condominiumId === currentTenant?.id && item.active);
   const [selectedArea, setSelectedArea] = useState<CommonArea | null>(null);
   const [month, setMonth] = useState(
@@ -85,6 +89,19 @@ export default function ReservationsPage() {
       requestedAt: new Date().toISOString(),
     };
     setReservations([...reservations, reservation]);
+    setNotifications([
+      {
+        id: crypto.randomUUID(),
+        condominiumId: currentTenant.id,
+        type: "reserva",
+        title: "Nova solicitação de reserva",
+        message: `${reservation.residentName} solicitou ${reservation.areaName}.`,
+        route: "reservas",
+        createdAt: new Date().toISOString(),
+        read: false,
+      },
+      ...notifications,
+    ]);
     setSelectedArea(null);
     setMessage(
       selectedArea.requiresApproval ? "Reserva enviada para aprovação." : "Reserva confirmada.",
@@ -247,7 +264,7 @@ export default function ReservationsPage() {
                     </Badge>
                   </td>
                   <td className="px-5 py-4">
-                    {role === "sindico" && item.status === "Pendente" ? (
+                    {hasPermission("reservations.manage") && item.status === "Pendente" ? (
                       <div className="flex gap-2">
                         <Button size="sm" onClick={() => updateStatus(item.id, "Aprovada")}>
                           Aprovar

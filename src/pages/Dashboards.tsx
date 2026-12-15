@@ -39,27 +39,6 @@ import {
 } from "../data/mock";
 import type { Notice, Package as CondoPackage, Reservation, ServiceRequest } from "../types";
 
-const deliveries = [
-  { day: "Seg", value: 8 },
-  { day: "Ter", value: 12 },
-  { day: "Qua", value: 9 },
-  { day: "Qui", value: 17 },
-  { day: "Sex", value: 14 },
-  { day: "Sáb", value: 7 },
-  { day: "Dom", value: 4 },
-];
-const areas = [
-  { name: "Salão", value: 14 },
-  { name: "Churrasqueira", value: 10 },
-  { name: "Gourmet", value: 8 },
-  { name: "Quadra", value: 12 },
-];
-const requests = [
-  { name: "Abertas", value: 8, color: "#f59e0b" },
-  { name: "Em andamento", value: 13, color: "#2563eb" },
-  { name: "Concluídas", value: 24, color: "#16a34a" },
-];
-
 function ChartCard({
   title,
   subtitle,
@@ -115,6 +94,56 @@ export function ManagerDashboard() {
   const publishedNotices = notices.filter(
     (item) => item.condominiumId === tenantId && item.status === "Publicado",
   ).length;
+  const deliveries = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setDate(date.getDate() - (6 - index));
+    return {
+      day: date.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", ""),
+      value: packages.filter(
+        (item) =>
+          item.condominiumId === tenantId &&
+          new Date(item.receivedAt).toDateString() === date.toDateString(),
+      ).length,
+    };
+  });
+  const areas = Object.values(
+    reservations
+      .filter(
+        (item) =>
+          item.condominiumId === tenantId &&
+          new Date(`${item.date}T12:00`).getMonth() === new Date().getMonth(),
+      )
+      .reduce<Record<string, { name: string; value: number }>>((result, item) => {
+        result[item.areaId] = result[item.areaId] || { name: item.areaName, value: 0 };
+        result[item.areaId].value += 1;
+        return result;
+      }, {}),
+  );
+  const requestChart = [
+    {
+      name: "Abertas",
+      value: serviceRequests.filter(
+        (item) => item.condominiumId === tenantId && item.status === "Aberta",
+      ).length,
+      color: "#f59e0b",
+    },
+    {
+      name: "Em andamento",
+      value: serviceRequests.filter(
+        (item) =>
+          item.condominiumId === tenantId &&
+          ["Em análise", "Em andamento", "Aguardando morador"].includes(item.status),
+      ).length,
+      color: "#2563eb",
+    },
+    {
+      name: "Concluídas",
+      value: serviceRequests.filter(
+        (item) => item.condominiumId === tenantId && item.status === "Concluída",
+      ).length,
+      color: "#16a34a",
+    },
+  ];
   return (
     <>
       <PageHeader
@@ -173,7 +202,10 @@ export function ManagerDashboard() {
             </AreaChart>
           </ResponsiveContainer>
         </ChartCard>
-        <ChartCard title="Reservas por área" subtitle="Mês de junho">
+        <ChartCard
+          title="Reservas por área"
+          subtitle={new Date().toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={areas}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
@@ -187,13 +219,13 @@ export function ManagerDashboard() {
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
-                data={requests}
+                data={requestChart}
                 dataKey="value"
                 innerRadius={55}
                 outerRadius={80}
                 paddingAngle={4}
               >
-                {requests.map((item) => (
+                {requestChart.map((item) => (
                   <Cell key={item.name} fill={item.color} />
                 ))}
               </Pie>
@@ -211,32 +243,48 @@ export function ManagerDashboard() {
 }
 
 function RecentActivities() {
+  const { currentTenant } = useTenant();
+  const [packages] = useLocalStorage<CondoPackage[]>("condofacil-packages-v2", initialPackages);
+  const [reservations] = useLocalStorage<Reservation[]>(
+    "condofacil-reservations",
+    initialReservations,
+  );
+  const [serviceRequests] = useLocalStorage<ServiceRequest[]>(
+    "condofacil-requests",
+    initialRequests,
+  );
+  const tenantId = currentTenant?.id;
   const items = [
-    {
-      icon: Package,
-      text: "Encomenda registrada para Mariana Costa",
-      meta: "Unidade 804-B • há 18 min",
-      color: "bg-amber-50 text-amber-600",
-    },
-    {
-      icon: CalendarCheck,
-      text: "Reserva solicitada para o Salão de Festas",
-      meta: "Lucas Ferreira • há 42 min",
-      color: "bg-blue-50 text-blue-600",
-    },
-    {
-      icon: CircleAlert,
-      text: "Nova solicitação de manutenção",
-      meta: "Unidade 302-A • há 1 hora",
-      color: "bg-red-50 text-red-600",
-    },
-    {
-      icon: Megaphone,
-      text: "Comunicado publicado",
-      meta: "Manutenção preventiva dos elevadores • há 2 h",
-      color: "bg-violet-50 text-violet-600",
-    },
-  ];
+    ...packages
+      .filter((item) => item.condominiumId === tenantId)
+      .map((item) => ({
+        icon: Package,
+        text: `Encomenda registrada para ${item.resident}`,
+        meta: `${item.block}-${item.unit} • ${formatRelative(item.receivedAt)}`,
+        color: "bg-amber-50 text-amber-600",
+        date: item.receivedAt,
+      })),
+    ...reservations
+      .filter((item) => item.condominiumId === tenantId)
+      .map((item) => ({
+        icon: CalendarCheck,
+        text: `Reserva de ${item.areaName}`,
+        meta: `${item.residentName} • ${formatRelative(item.requestedAt)}`,
+        color: "bg-blue-50 text-blue-600",
+        date: item.requestedAt,
+      })),
+    ...serviceRequests
+      .filter((item) => item.condominiumId === tenantId)
+      .map((item) => ({
+        icon: CircleAlert,
+        text: item.title,
+        meta: `${item.category} • ${formatRelative(item.openedAt)}`,
+        color: "bg-red-50 text-red-600",
+        date: item.openedAt,
+      })),
+  ]
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .slice(0, 5);
   return (
     <Card>
       <div className="flex items-center justify-between border-b border-slate-100 p-5">
@@ -375,6 +423,15 @@ export function ResidentDashboard() {
       item.residentId === currentMembership?.id &&
       !["Concluída", "Cancelada"].includes(item.status),
   ).length;
+  const nextReservation = reservations
+    .filter(
+      (item) =>
+        item.condominiumId === currentTenant?.id &&
+        item.residentId === currentMembership?.id &&
+        new Date(`${item.date}T23:59`) >= new Date() &&
+        item.status === "Aprovada",
+    )
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
   return (
     <>
       <PageHeader
@@ -429,8 +486,12 @@ export function ResidentDashboard() {
               <CalendarCheck />
             </span>
             <div className="flex-1">
-              <p className="font-semibold">Espaço Gourmet</p>
-              <p className="text-sm text-slate-500">22/06/2025 • 18:00 às 22:00</p>
+              <p className="font-semibold">{nextReservation?.areaName || "Nenhuma reserva"}</p>
+              <p className="text-sm text-slate-500">
+                {nextReservation
+                  ? `${new Date(`${nextReservation.date}T12:00`).toLocaleDateString("pt-BR")} • ${nextReservation.startTime} às ${nextReservation.endTime}`
+                  : "Faça uma nova reserva para visualizar aqui."}
+              </p>
             </div>
             <Badge tone="green">Confirmada</Badge>
           </div>
@@ -452,14 +513,16 @@ export function AdminDashboard() {
   const activeCondos = condominiums.filter((item) => item.status === "Ativo").length;
   const pendingCondos = condominiums.filter((item) => item.status === "Pendente").length;
   const totalUnits = condominiums.reduce((total, item) => total + item.units, 0);
-  const growth = [
-    { m: "Jan", v: 42 },
-    { m: "Fev", v: 48 },
-    { m: "Mar", v: 53 },
-    { m: "Abr", v: 61 },
-    { m: "Mai", v: 69 },
-    { m: "Jun", v: 78 },
-  ];
+  const growth = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date();
+    date.setMonth(date.getMonth() - (5 - index));
+    const end = new Date(date.getFullYear(), date.getMonth() + 1, 0, 23, 59, 59);
+    return {
+      m: date.toLocaleDateString("pt-BR", { month: "short" }).replace(".", ""),
+      v: condominiums.filter((item) => new Date(normalizeHistoricalDate(item.createdAt)) <= end)
+        .length,
+    };
+  });
   return (
     <>
       <PageHeader
@@ -518,6 +581,18 @@ export function AdminDashboard() {
       </Card>
     </>
   );
+}
+
+function formatRelative(value: string) {
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 60000));
+  if (minutes < 60) return `há ${minutes} min`;
+  if (minutes < 1440) return `há ${Math.floor(minutes / 60)} h`;
+  return new Date(value).toLocaleDateString("pt-BR");
+}
+
+function normalizeHistoricalDate(value: string) {
+  const match = value.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  return match ? `${match[3]}-${match[2]}-${match[1]}T12:00:00` : value;
 }
 
 export default function DashboardRouter() {

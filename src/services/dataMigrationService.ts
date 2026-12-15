@@ -1,9 +1,9 @@
-import { currentCondominiumId } from "../data/tenantMock";
+import { currentCondominiumId, initialMemberships } from "../data/tenantMock";
 
 const migrationKey = "condofacil-data-version";
 
 export function runDataMigrations() {
-  if (localStorage.getItem(migrationKey) === "3") return;
+  if (localStorage.getItem(migrationKey) === "5") return;
   const normalizeDate = (value: unknown) => {
     if (typeof value !== "string") return new Date().toISOString();
     const match = value.match(/^(\d{2})\/(\d{2})\/(\d{4})(.*)$/);
@@ -38,10 +38,58 @@ export function runDataMigrations() {
     comments: item.comments || [],
     openedAt: normalizeDate(item.openedAt),
   }));
-  migrateArray("condofacil-memberships", (item) => ({
-    status: item.active ? "Ativo" : "Convite enviado",
-    createdAt: new Date().toISOString(),
+  migrateArray("condofacil-invites", (item) => ({
     ...item,
+    createdAt: normalizeDate(item.createdAt || item.sentAt),
+    sentAt: normalizeDate(item.sentAt),
+    expiresAt: normalizeDate(item.expiresAt),
+    resendHistory: item.resendHistory || [],
   }));
-  localStorage.setItem(migrationKey, "3");
+  try {
+    const stored = localStorage.getItem("condofacil-memberships");
+    const existing = stored ? (JSON.parse(stored) as Record<string, unknown>[]) : [];
+    const migrated: Record<string, unknown>[] = existing.map((item) => {
+      const permissions = (item.permissions as string[] | undefined) || [];
+      const canonical = permissions.flatMap((permission) => {
+        if (permission.includes(".")) return [permission];
+        if (permission === "Encomendas")
+          return ["packages.view", "packages.create", "packages.update"];
+        if (permission === "Portaria") return ["residents.view"];
+        if (permission === "Solicitações" || permission === "Ocorrências")
+          return ["requests.view", "requests.update"];
+        return [];
+      });
+      const isRobertoAtJardins =
+        item.email === "roberto@vistaazul.com.br" && item.condominiumId === "cond-jardins";
+      return {
+        status: item.active ? "Ativo" : "Convite enviado",
+        createdAt: new Date().toISOString(),
+        history: [],
+        ...item,
+        ...(isRobertoAtJardins
+          ? {
+              role: "Morador",
+              block: "Torre Única",
+              unit: "12",
+              relation: "Proprietário",
+            }
+          : {}),
+        permissions: canonical,
+      };
+    });
+    for (const seed of initialMemberships) {
+      if (
+        !migrated.some(
+          (item) => item.email === seed.email && item.condominiumId === seed.condominiumId,
+        )
+      ) {
+        migrated.push(seed as unknown as Record<string, unknown>);
+      }
+    }
+    localStorage.setItem("condofacil-memberships", JSON.stringify(migrated));
+  } catch {
+    // Mantém os dados existentes caso a migração não consiga interpretá-los.
+  }
+  localStorage.removeItem("condofacil-credentials");
+  localStorage.setItem(migrationKey, "5");
 }

@@ -25,15 +25,19 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router";
-import type { AppNotification, Role } from "../types";
+import type { AppNotification, Permission, Role } from "../types";
 import { roleLabels } from "../data/mock";
 import { initialNotifications } from "../data/mock";
 import { Button, cn, Dialog, DialogContent, Field, inputClass } from "../components/ui";
 import useLocalStorage from "../hooks/useLocalStorage";
 import { useAuth } from "../contexts/AuthContext";
 import { useTenant } from "../contexts/TenantContext";
+import { demoIdentities } from "../data/tenantMock";
+import useTenantData from "../hooks/useTenantData";
 
-const menus: Record<Role, { label: string; to: string; icon: typeof Home }[]> = {
+type MenuItem = { label: string; to: string; icon: typeof Home; permission?: Permission };
+
+const menus: Record<Role, MenuItem[]> = {
   sindico: [
     { label: "Visão geral", to: "", icon: LayoutDashboard },
     { label: "Usuários e acessos", to: "usuarios", icon: ShieldCheck },
@@ -47,13 +51,66 @@ const menus: Record<Role, { label: string; to: string; icon: typeof Home }[]> = 
     { label: "Comunicados", to: "comunicados", icon: MessageSquareText },
     { label: "Solicitações", to: "solicitacoes", icon: ClipboardList },
     { label: "Relatórios", to: "relatorios", icon: FileBarChart },
+    { label: "Financeiro", to: "financeiro", icon: CreditCard },
     { label: "Configurações", to: "configuracoes", icon: Settings },
   ],
   porteiro: [
     { label: "Visão geral", to: "", icon: LayoutDashboard },
-    { label: "Registrar encomenda", to: "encomendas?nova=1", icon: Package },
-    { label: "Encomendas pendentes", to: "encomendas", icon: ClipboardList },
-    { label: "Histórico de entregas", to: "encomendas?status=entregue", icon: FileBarChart },
+    {
+      label: "Registrar encomenda",
+      to: "encomendas?nova=1",
+      icon: Package,
+      permission: "packages.create",
+    },
+    {
+      label: "Encomendas",
+      to: "encomendas",
+      icon: ClipboardList,
+      permission: "packages.view",
+    },
+    { label: "Moradores", to: "moradores", icon: Users, permission: "residents.view" },
+    {
+      label: "Reservas",
+      to: "reservas",
+      icon: CalendarDays,
+      permission: "reservations.view",
+    },
+    {
+      label: "Solicitações",
+      to: "solicitacoes",
+      icon: ShieldCheck,
+      permission: "requests.view",
+    },
+    {
+      label: "Comunicados",
+      to: "comunicados",
+      icon: MessageSquareText,
+      permission: "notices.view",
+    },
+    {
+      label: "Funcionários",
+      to: "funcionarios",
+      icon: UserCog,
+      permission: "employees.manage",
+    },
+    {
+      label: "Relatórios",
+      to: "relatorios",
+      icon: FileBarChart,
+      permission: "reports.view",
+    },
+    {
+      label: "Financeiro",
+      to: "financeiro",
+      icon: CreditCard,
+      permission: "finance.view",
+    },
+    {
+      label: "Configurações",
+      to: "configuracoes",
+      icon: Settings,
+      permission: "settings.manage",
+    },
   ],
   morador: [
     { label: "Início", to: "", icon: Home },
@@ -91,9 +148,10 @@ function Logo() {
 export default function AppShell({ role: forcedRole }: { role?: Role }) {
   const { role: routeRole } = useParams();
   const typedRole = forcedRole || (routeRole as Role) || "sindico";
-  const { logout } = useAuth();
+  const { logout, session } = useAuth();
   const { currentTenant, currentMembership, availableTenants, selectTenant, hasPermission } =
     useTenant();
+  const { memberships, setMemberships } = useTenantData();
   const location = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -107,14 +165,9 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
     "condofacil-notifications",
     initialNotifications,
   );
-  const [profiles, setProfiles] = useLocalStorage<Record<Role, { name: string; email: string }>>(
-    "condofacil-profiles",
-    {
-      sindico: { name: "Roberto Almeida", email: "roberto@vistaazul.com.br" },
-      porteiro: { name: "Paulo Mendes", email: "paulo@vistaazul.com.br" },
-      morador: { name: "Mariana Costa", email: "mariana@vistaazul.com.br" },
-      admin: { name: "Fernanda Rocha", email: "fernanda@condofacil.com.br" },
-    },
+  const [identityProfiles, setIdentityProfiles] = useLocalStorage<Record<string, { name: string }>>(
+    "condofacil-identity-profiles",
+    {},
   );
   const activeLabel =
     menus[typedRole]?.find((item) => location.pathname.endsWith(item.to))?.label || "Visão geral";
@@ -124,17 +177,15 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
       (!item.membershipId || item.membershipId === currentMembership?.id),
   );
   const unreadCount = notifications.filter((item) => !item.read).length;
-  const currentProfile = profiles[typedRole];
-  const visibleMenu =
-    typedRole === "porteiro"
-      ? menus[typedRole].filter(
-          (item) =>
-            item.to === "" ||
-            hasPermission("Encomendas") ||
-            hasPermission("Registrar encomendas") ||
-            hasPermission("Consultar encomendas"),
-        )
-      : menus[typedRole];
+  const demoIdentity = demoIdentities.find((item) => item.id === session?.identityId);
+  const identityOverride = session ? identityProfiles[session.identityId] : undefined;
+  const currentProfile = {
+    name: identityOverride?.name || demoIdentity?.name || currentMembership?.name || "Usuário",
+    email: session?.email || demoIdentity?.email || currentMembership?.email || "",
+  };
+  const visibleMenu = menus[typedRole].filter(
+    (item) => !item.permission || hasPermission(item.permission),
+  );
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
@@ -234,7 +285,10 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
               {typedRole !== "admin" && availableTenants.length > 1 ? (
                 <select
                   value={currentTenant?.id || ""}
-                  onChange={(event) => selectTenant(event.target.value)}
+                  onChange={(event) => {
+                    const nextRole = selectTenant(event.target.value);
+                    if (nextRole) navigate(`/${nextRole}`);
+                  }}
                   className="max-w-[180px] cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-blue-600 outline-none dark:text-blue-400 sm:max-w-[280px]"
                   aria-label="Selecionar condomínio"
                 >
@@ -411,13 +465,20 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
             onSubmit={(event) => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
-              setProfiles({
-                ...profiles,
-                [typedRole]: {
-                  name: String(data.get("name")),
-                  email: String(data.get("email")),
-                },
-              });
+              const name = String(data.get("name"));
+              if (session) {
+                setIdentityProfiles({
+                  ...identityProfiles,
+                  [session.identityId]: { name },
+                });
+                setMemberships(
+                  memberships.map((membership) =>
+                    membership.email.toLowerCase() === session.email.toLowerCase()
+                      ? { ...membership, name }
+                      : membership,
+                  ),
+                );
+              }
               setEditProfileOpen(false);
             }}
           >
@@ -434,10 +495,15 @@ export default function AppShell({ role: forcedRole }: { role?: Role }) {
                 name="email"
                 type="email"
                 required
+                readOnly
                 className={inputClass}
                 defaultValue={currentProfile.email}
               />
             </Field>
+            <p className="-mt-2 text-xs text-slate-500">
+              No modo demonstrativo, o e-mail identifica os vínculos e só poderá ser alterado pela
+              API de autenticação.
+            </p>
             <Field label="Perfil de acesso">
               <input className={inputClass} value={roleLabels[typedRole]} disabled />
             </Field>

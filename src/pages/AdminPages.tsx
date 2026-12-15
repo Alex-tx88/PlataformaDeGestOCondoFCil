@@ -5,6 +5,7 @@ import { Badge, Button, Card, Dialog, DialogContent, Field, inputClass } from ".
 import useTenantData from "../hooks/useTenantData";
 import { PageHeader } from "../layouts/AppShell";
 import { useTenant } from "../contexts/TenantContext";
+import useLocalStorage from "../hooks/useLocalStorage";
 
 export function CondosPage() {
   const { condominiums, setCondominiums, memberships } = useTenantData();
@@ -333,6 +334,107 @@ export function GenericPage({ title = "Em construção" }: { title?: string }) {
           </p>
         </div>
       </Card>
+    </>
+  );
+}
+
+export function PlatformSettingsPage() {
+  const [settings, setSettings] = useLocalStorage("condofacil-platform-settings", {
+    platformName: "CondoFácil",
+    supportEmail: "suporte@condofacil.com.br",
+    trialDays: 14,
+    maintenance: false,
+    inviteDays: 7,
+  });
+  const [saved, setSaved] = useState(false);
+  return (
+    <>
+      <PageHeader
+        title="Configurações da plataforma"
+        description="Parâmetros demonstrativos globais, separados das configurações de cada condomínio."
+      />
+      {saved && (
+        <div className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-700">
+          Configurações salvas localmente.
+        </div>
+      )}
+      <form
+        className="grid gap-5 xl:grid-cols-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          setSettings({
+            platformName: String(data.get("platformName")),
+            supportEmail: String(data.get("supportEmail")),
+            trialDays: Number(data.get("trialDays")),
+            inviteDays: Number(data.get("inviteDays")),
+            maintenance: data.get("maintenance") === "on",
+          });
+          setSaved(true);
+        }}
+      >
+        <SettingsSection title="Identidade e atendimento">
+          <div className="grid gap-4">
+            <Field label="Nome da plataforma">
+              <input
+                name="platformName"
+                required
+                defaultValue={settings.platformName}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="E-mail de suporte">
+              <input
+                name="supportEmail"
+                type="email"
+                required
+                defaultValue={settings.supportEmail}
+                className={inputClass}
+              />
+            </Field>
+          </div>
+        </SettingsSection>
+        <SettingsSection title="Regras globais">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Período de teste (dias)">
+              <input
+                name="trialDays"
+                type="number"
+                min="1"
+                defaultValue={settings.trialDays}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Validade padrão do convite">
+              <input
+                name="inviteDays"
+                type="number"
+                min="1"
+                defaultValue={settings.inviteDays}
+                className={inputClass}
+              />
+            </Field>
+          </div>
+          <label className="mt-5 flex items-center justify-between rounded-xl border border-slate-200 p-4">
+            <span>
+              <span className="block text-sm font-semibold">Modo de manutenção</span>
+              <span className="text-xs text-slate-500">Apenas indicador visual no protótipo.</span>
+            </span>
+            <input
+              name="maintenance"
+              type="checkbox"
+              defaultChecked={settings.maintenance}
+              className="size-4 accent-blue-600"
+            />
+          </label>
+        </SettingsSection>
+        <div className="xl:col-span-2 flex justify-end">
+          <Button type="submit">
+            <Save size={16} />
+            Salvar configurações
+          </Button>
+        </div>
+      </form>
     </>
   );
 }

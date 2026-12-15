@@ -1,50 +1,48 @@
-import { Building2, Check, Eye, EyeOff, LockKeyhole, Mail, Moon, Sun } from "lucide-react";
+import { Building2, Check, Moon, ShieldCheck, Sun, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { Button, inputClass } from "../components/ui";
+import { Button } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
-import { roleLabels } from "../data/mock";
-import type { Role } from "../types";
-
-const roles: { id: Role; helper: string }[] = [
-  { id: "sindico", helper: "Gestão completa do condomínio" },
-  { id: "porteiro", helper: "Controle de portaria e entregas" },
-  { id: "morador", helper: "Serviços e comunicação" },
-  { id: "admin", helper: "Gestão da plataforma SaaS" },
-];
+import { demoIdentities, initialMemberships } from "../data/tenantMock";
+import { roleFromMembership } from "../services/authorizationService";
 
 export default function LoginPage() {
-  const [role, setRole] = useState<Role>("sindico");
-  const [show, setShow] = useState(false);
-  const [email, setEmail] = useState("demo@condofacil.com.br");
-  const [password, setPassword] = useState("12345678");
-  const [error, setError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const [identityId, setIdentityId] = useState("demo-roberto");
   const [darkMode, setDarkMode] = useState(
     () => localStorage.getItem("condofacil-theme") === "dark",
   );
+  const { startDemoSession } = useAuth();
   const navigate = useNavigate();
-  const { login } = useAuth();
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
     localStorage.setItem("condofacil-theme", darkMode ? "dark" : "light");
   }, [darkMode]);
 
+  const enterDemo = () => {
+    const identity = demoIdentities.find((item) => item.id === identityId);
+    if (!identity) return;
+    startDemoSession(identity.id);
+    const membership = initialMemberships.find((item) => item.id === identity.primaryMembershipId);
+    if (membership) {
+      localStorage.setItem("condofacil-selected-tenant", membership.condominiumId);
+    }
+    const role = identity.globalRole || roleFromMembership(membership?.role) || "morador";
+    navigate(`/${role}`);
+  };
+
   return (
     <main className="relative grid min-h-screen bg-white transition-colors dark:bg-slate-950 lg:grid-cols-[1.05fr_.95fr]">
       <button
         type="button"
         onClick={() => setDarkMode((value) => !value)}
-        className="absolute right-5 top-5 z-20 grid size-11 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-        title={darkMode ? "Ativar tema claro" : "Ativar tema escuro"}
+        className="absolute right-5 top-5 z-20 grid size-11 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
         aria-label={darkMode ? "Ativar tema claro" : "Ativar tema escuro"}
       >
         {darkMode ? <Sun size={19} /> : <Moon size={19} />}
       </button>
       <section className="relative hidden overflow-hidden bg-[#122b42] p-12 text-white dark:bg-[#081a2b] lg:flex lg:flex-col lg:justify-between">
         <div className="absolute -right-40 -top-40 size-[500px] rounded-full bg-blue-500/15 blur-3xl" />
-        <div className="absolute -bottom-24 left-20 size-80 rounded-full bg-cyan-400/10 blur-3xl" />
         <div className="relative flex items-center gap-3">
           <span className="grid size-11 place-items-center rounded-xl bg-blue-600">
             <Building2 />
@@ -58,15 +56,14 @@ export default function LoginPage() {
             Gestão que aproxima
           </span>
           <h1 className="text-5xl font-extrabold leading-[1.08] tracking-tight">
-            Seu condomínio mais simples, conectado e eficiente.
+            Um único acesso, diferentes condomínios e papéis.
           </h1>
           <p className="mt-6 max-w-lg text-lg leading-relaxed text-slate-300">
-            Todas as rotinas do seu condomínio em uma plataforma segura, intuitiva e feita para
-            facilitar o dia a dia.
+            Cada vínculo possui seu próprio papel, permissões e dados isolados.
           </p>
         </div>
         <div className="relative flex gap-8 text-sm text-slate-300">
-          {["Dados protegidos", "Suporte humanizado", "Acesso 24 horas"].map((item) => (
+          {["Dados isolados", "Permissões por vínculo", "Acesso responsivo"].map((item) => (
             <span className="flex items-center gap-2" key={item}>
               <Check className="text-emerald-400" size={17} />
               {item}
@@ -74,121 +71,58 @@ export default function LoginPage() {
           ))}
         </div>
       </section>
-      <section className="flex items-center justify-center bg-white p-5 transition-colors dark:bg-slate-950 md:p-10">
-        <form
-          className="w-full max-w-[480px]"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setSubmitting(true);
-            try {
-              await login(email, password, role);
-              setError("");
-              navigate(`/${role}`);
-            } catch (loginError) {
-              setError(
-                loginError instanceof Error
-                  ? loginError.message
-                  : "Não foi possível entrar. Tente novamente.",
-              );
-            } finally {
-              setSubmitting(false);
-            }
-          }}
-        >
-          <div className="mb-9 flex items-center gap-3 lg:hidden">
+      <section className="flex items-center justify-center p-5 md:p-10">
+        <div className="w-full max-w-[500px]">
+          <div className="mb-8 flex items-center gap-3 lg:hidden">
             <span className="grid size-10 place-items-center rounded-xl bg-blue-600 text-white">
               <Building2 />
             </span>
-            <span className="text-xl font-extrabold text-slate-900 dark:text-white">
-              CondoFácil
-            </span>
+            <span className="text-xl font-extrabold">CondoFácil</span>
           </div>
-          <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Bem-vindo de volta
-          </h2>
+          <div className="inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+            <ShieldCheck size={14} /> Modo demonstração
+          </div>
+          <h2 className="mt-4 text-3xl font-extrabold tracking-tight">Escolha uma identidade</h2>
           <p className="mt-2 text-slate-500 dark:text-slate-400">
-            Entre com sua conta para acessar o condomínio.
+            O protótipo não valida credenciais reais nem simula JWT. A autenticação será substituída
+            pela API ASP.NET Core.
           </p>
-          <div className="mt-8 grid gap-5">
-            <label className="grid gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
-              E-mail
-              <div className="relative">
-                <Mail className="absolute left-3.5 top-3.5 text-slate-400" size={18} />
-                <input
-                  className={`${inputClass} pl-11`}
-                  type="email"
-                  value={email}
-                  onChange={(event) => {
-                    setEmail(event.target.value);
-                    setError("");
-                  }}
-                  required
-                />
-              </div>
-            </label>
-            <label className="grid gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
-              <span className="flex justify-between">
-                Senha
-                <Link className="font-medium text-blue-600 hover:underline" to="/recuperar-senha">
-                  Esqueci minha senha
-                </Link>
-              </span>
-              <div className="relative">
-                <LockKeyhole className="absolute left-3.5 top-3.5 text-slate-400" size={18} />
-                <input
-                  className={`${inputClass} pl-11 pr-11`}
-                  type={show ? "text" : "password"}
-                  value={password}
-                  onChange={(event) => {
-                    setPassword(event.target.value);
-                    setError("");
-                  }}
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShow(!show)}
-                  className="absolute right-3.5 top-3.5 text-slate-400"
-                >
-                  {show ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-            </label>
+          <div className="mt-7 grid gap-2">
+            {demoIdentities.map((identity) => (
+              <button
+                type="button"
+                key={identity.id}
+                onClick={() => setIdentityId(identity.id)}
+                className={`flex items-center gap-3 rounded-xl border p-3 text-left transition ${
+                  identityId === identity.id
+                    ? "border-blue-500 bg-blue-50 ring-3 ring-blue-100 dark:bg-blue-950/40 dark:ring-blue-950"
+                    : "border-slate-200 hover:border-slate-300 dark:border-slate-700"
+                }`}
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-slate-100 font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-200">
+                  {identity.name
+                    .split(" ")
+                    .map((part) => part[0])
+                    .slice(0, 2)
+                    .join("")}
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-bold">{identity.label}</span>
+                  <span className="block truncate text-xs text-slate-500">{identity.email}</span>
+                </span>
+                <Users className="ml-auto text-slate-300" size={18} />
+              </button>
+            ))}
           </div>
-          {error && (
-            <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-              {error}
-            </div>
-          )}
-          <div className="mt-7">
-            <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-400">
-              Escolha um perfil de demonstração
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {roles.map((item) => (
-                <button
-                  type="button"
-                  key={item.id}
-                  onClick={() => setRole(item.id)}
-                  className={`rounded-xl border p-3 text-left transition ${role === item.id ? "border-blue-500 bg-blue-50 ring-3 ring-blue-100 dark:bg-blue-950/50 dark:ring-blue-950" : "border-slate-200 hover:border-slate-300 dark:border-slate-700 dark:hover:border-slate-500 dark:hover:bg-slate-900"}`}
-                >
-                  <span className="block text-sm font-bold text-slate-800 dark:text-slate-100">
-                    {roleLabels[item.id]}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
-                    {item.helper}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <Button className="mt-7 w-full" type="submit" disabled={submitting}>
-            {submitting ? "Validando acesso..." : "Entrar no CondoFácil"}
+          <Button className="mt-6 w-full" onClick={enterDemo}>
+            Acessar ambiente demonstrativo
           </Button>
-          <p className="mt-8 text-center text-xs text-slate-400">
-            Ambiente demonstrativo • Seus dados estão protegidos
-          </p>
-        </form>
+          <div className="mt-6 flex justify-center">
+            <Link to="/recuperar-senha" className="text-sm font-semibold text-blue-600">
+              Fluxo demonstrativo de recuperação de senha
+            </Link>
+          </div>
+        </div>
       </section>
     </main>
   );

@@ -10,19 +10,25 @@ import {
   Field,
   inputClass,
 } from "../components/ui";
-import { initialRequests } from "../data/mock";
+import { initialNotifications, initialRequests } from "../data/mock";
 import useLocalStorage from "../hooks/useLocalStorage";
 import { PageHeader } from "../layouts/AppShell";
-import type { RequestStatus, ServiceRequest } from "../types";
+import type { AppNotification, RequestStatus, ServiceRequest } from "../types";
 import { useTenant } from "../contexts/TenantContext";
 
 export default function RequestsPage() {
-  const { currentTenant, currentMembership } = useTenant();
+  const { currentTenant, currentMembership, activeRole, hasPermission } = useTenant();
   const [items, setItems] = useLocalStorage<ServiceRequest[]>(
     "condofacil-requests",
     initialRequests,
   );
   const [open, setOpen] = useState(false);
+  const [notifications, setNotifications] = useLocalStorage<AppNotification[]>(
+    "condofacil-notifications",
+    initialNotifications,
+  );
+  const canCreate = activeRole === "morador" || activeRole === "sindico";
+  const canUpdate = activeRole === "sindico" || hasPermission("requests.update");
   const tenantItems = items.filter(
     (item) =>
       item.condominiumId === currentTenant?.id &&
@@ -39,10 +45,12 @@ export default function RequestsPage() {
         title="Solicitações"
         description="Registre ocorrências e acompanhe cada etapa do atendimento."
         action={
-          <Button onClick={() => setOpen(true)}>
-            <Plus size={17} />
-            Nova solicitação
-          </Button>
+          canCreate ? (
+            <Button onClick={() => setOpen(true)}>
+              <Plus size={17} />
+              Nova solicitação
+            </Button>
+          ) : undefined
         }
       />
       <div className="grid gap-4">
@@ -74,17 +82,19 @@ export default function RequestsPage() {
                   </p>
                 </div>
               </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  setItems(
-                    items.map((r) => (r.id === item.id ? { ...r, status: cycle(r.status) } : r)),
-                  )
-                }
-              >
-                Atualizar status
-              </Button>
+              {canUpdate && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    setItems(
+                      items.map((r) => (r.id === item.id ? { ...r, status: cycle(r.status) } : r)),
+                    )
+                  }
+                >
+                  Atualizar status
+                </Button>
+              )}
             </div>
           </Card>
         ))}
@@ -114,6 +124,19 @@ export default function RequestsPage() {
                   comments: [],
                 },
                 ...items,
+              ]);
+              setNotifications([
+                {
+                  id: crypto.randomUUID(),
+                  condominiumId: currentTenant?.id || "",
+                  type: "solicitacao",
+                  title: "Nova solicitação",
+                  message: String(f.get("title")),
+                  route: "solicitacoes",
+                  createdAt: new Date().toISOString(),
+                  read: false,
+                },
+                ...notifications,
               ]);
               setOpen(false);
             }}

@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { authService } from "../services/authService";
-import type { AuthSession, Role } from "../types";
+import type { AuthSession } from "../types";
 
 interface AuthContextValue {
   session: AuthSession | null;
   loading: boolean;
-  login: (email: string, password: string, profile: Role) => Promise<void>;
+  startDemoSession: (identityId: string) => void;
+  refreshSession: () => void;
   logout: () => void;
 }
 
@@ -13,20 +14,25 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(() => authService.getSession());
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    authService.migrateLegacyCredentials().finally(() => setLoading(false));
+    const timer = window.setInterval(() => {
+      const current = authService.getSession();
+      if (!current) setSession(null);
+    }, 60_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
       loading,
-      login: async (email, password, profile) => {
-        const nextSession = await authService.login(email, password, profile);
-        localStorage.setItem("condofacil-role", profile);
-        setSession(nextSession);
+      startDemoSession: (identityId) => {
+        setSession(authService.startDemoSession(identityId));
+      },
+      refreshSession: () => {
+        if (session) setSession(authService.refreshSession(session));
       },
       logout: () => {
         authService.logout();

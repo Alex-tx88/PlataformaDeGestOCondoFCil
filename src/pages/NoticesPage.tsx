@@ -10,21 +10,25 @@ import {
   Field,
   inputClass,
 } from "../components/ui";
-import { initialNotices } from "../data/mock";
+import { initialNotices, initialNotifications } from "../data/mock";
 import useLocalStorage from "../hooks/useLocalStorage";
 import { PageHeader } from "../layouts/AppShell";
-import type { Notice, Role } from "../types";
+import type { AppNotification, Notice, Role } from "../types";
 import { useOutletContext } from "react-router";
 import { useTenant } from "../contexts/TenantContext";
 
 export default function NoticesPage() {
   const { role } = useOutletContext<{ role: Role }>();
-  const { currentTenant, currentMembership } = useTenant();
+  const { currentTenant, currentMembership, hasPermission } = useTenant();
   const [items, setItems] = useLocalStorage<Notice[]>("condofacil-notices", initialNotices);
+  const [notifications, setNotifications] = useLocalStorage<AppNotification[]>(
+    "condofacil-notifications",
+    initialNotifications,
+  );
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Todas");
-  const admin = role === "sindico" || role === "admin";
+  const admin = role === "admin" || hasPermission("notices.manage");
   const tenantItems = items
     .filter((item) => item.condominiumId === currentTenant?.id)
     .filter((item) => admin || item.status === "Publicado")
@@ -168,6 +172,19 @@ export default function NoticesPage() {
                   readBy: currentMembership ? [currentMembership.id] : [],
                 },
                 ...items,
+              ]);
+              setNotifications([
+                {
+                  id: crypto.randomUUID(),
+                  condominiumId: currentTenant?.id || "",
+                  type: "comunicado",
+                  title: "Novo comunicado",
+                  message: String(f.get("title")),
+                  route: "comunicados",
+                  createdAt: new Date().toISOString(),
+                  read: false,
+                },
+                ...notifications,
               ]);
               setOpen(false);
             }}

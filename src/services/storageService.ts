@@ -1,5 +1,4 @@
 export const storageKeys = {
-  credentials: "condofacil-credentials",
   session: "condofacil-session",
   selectedTenant: "condofacil-selected-tenant",
 } as const;

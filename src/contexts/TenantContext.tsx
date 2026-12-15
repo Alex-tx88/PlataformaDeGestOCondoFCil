@@ -1,15 +1,31 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import useTenantData from "../hooks/useTenantData";
-import type { Condominium, Membership } from "../types";
+import type { Condominium, Membership, Permission, Role } from "../types";
 import { useAuth } from "./AuthContext";
 import { storageKeys } from "../services/storageService";
+import {
+  membershipCan,
+  normalizedPermissions,
+  roleFromMembership,
+} from "../services/authorizationService";
 
 interface TenantContextValue {
   currentTenant: Condominium | null;
   availableTenants: Condominium[];
   currentMembership: Membership | null;
-  selectTenant: (tenantId: string) => void;
-  hasPermission: (permission: string) => boolean;
+  activeRole: Role | null;
+  activePermissions: Permission[];
+  selectTenant: (tenantId: string) => Role | null;
+  getRoleForTenant: (tenantId: string) => Role | null;
+  hasPermission: (permission: Permission) => boolean;
   filterByTenant: <T extends { condominiumId: string }>(items: T[]) => T[];
 }
 
@@ -21,22 +37,33 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   const [selectedTenantId, setSelectedTenantId] = useState(
     () => localStorage.getItem(storageKeys.selectedTenant) || "",
   );
+  const previousIdentity = useRef(session?.identityId);
 
   const primaryMembership = memberships.find((item) => item.id === session?.membershipId);
   const userMemberships = session
-    ? memberships.filter(
-        (item) =>
-          item.id === primaryMembership?.id ||
-          (!!primaryMembership &&
-            item.email.toLowerCase() === primaryMembership.email.toLowerCase()),
-      )
+    ? memberships.filter((item) => item.email.toLowerCase() === session.email.toLowerCase())
     : [];
+  const activeMemberships = userMemberships.filter(
+    (item) => item.active && item.status === "Ativo" && !item.endedAt,
+  );
   const availableTenants =
-    session?.profile === "admin"
+    session?.globalRole === "admin"
       ? condominiums
       : condominiums.filter((tenant) =>
-          userMemberships.some((membership) => membership.condominiumId === tenant.id),
+          activeMemberships.some((membership) => membership.condominiumId === tenant.id),
         );
+
+  useEffect(() => {
+    if (
+      session?.identityId &&
+      session.identityId !== previousIdentity.current &&
+      primaryMembership
+    ) {
+      setSelectedTenantId(primaryMembership.condominiumId);
+      localStorage.setItem(storageKeys.selectedTenant, primaryMembership.condominiumId);
+    }
+    previousIdentity.current = session?.identityId;
+  }, [primaryMembership, session?.identityId]);
 
   useEffect(() => {
     if (!availableTenants.length) return;
@@ -51,26 +78,36 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     availableTenants[0] ||
     null;
   const currentMembership =
-    userMemberships.find((item) => item.condominiumId === currentTenant?.id) || null;
+    activeMemberships.find((item) => item.condominiumId === currentTenant?.id) || null;
+  const activeRole =
+    session?.globalRole === "admin" ? "admin" : roleFromMembership(currentMembership?.role);
+  const getRoleForTenant = (tenantId: string) => {
+    if (session?.globalRole === "admin") return "admin" as const;
+    return roleFromMembership(
+      activeMemberships.find((membership) => membership.condominiumId === tenantId)?.role,
+    );
+  };
 
   const value = useMemo<TenantContextValue>(
     () => ({
       currentTenant,
       availableTenants,
       currentMembership,
+      activeRole,
+      activePermissions: normalizedPermissions(currentMembership),
       selectTenant: (tenantId) => {
-        if (!availableTenants.some((tenant) => tenant.id === tenantId)) return;
+        if (!availableTenants.some((tenant) => tenant.id === tenantId)) return null;
         setSelectedTenantId(tenantId);
         localStorage.setItem(storageKeys.selectedTenant, tenantId);
+        return getRoleForTenant(tenantId);
       },
+      getRoleForTenant,
       hasPermission: (permission) =>
-        session?.profile === "admin" ||
-        currentMembership?.role === "Síndico" ||
-        !!currentMembership?.permissions?.includes(permission),
+        session?.globalRole === "admin" || membershipCan(currentMembership, permission),
       filterByTenant: (items) =>
         currentTenant ? items.filter((item) => item.condominiumId === currentTenant.id) : [],
     }),
-    [availableTenants, currentMembership, currentTenant, session?.profile],
+    [availableTenants, currentMembership, currentTenant, activeRole, session?.globalRole],
   );
 
   return <TenantContext.Provider value={value}>{children}</TenantContext.Provider>;

@@ -3,6 +3,8 @@ import {
   Copy,
   Eye,
   FileSpreadsheet,
+  Download,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -24,6 +26,7 @@ import { useTenant } from "../../contexts/TenantContext";
 import useTenantData from "../../hooks/useTenantData";
 import { PageHeader } from "../../layouts/AppShell";
 import type { Invite, Membership } from "../../types";
+import { createInvitation, resendInvitation } from "../../services/invitationService";
 
 const relations: Membership["relation"][] = [
   "Proprietário",
@@ -33,25 +36,8 @@ const relations: Membership["relation"][] = [
   "Outro",
 ];
 
-function createResidentInvite(member: Membership): Invite {
-  const expires = new Date();
-  expires.setDate(expires.getDate() + 7);
-  return {
-    id: `inv-${crypto.randomUUID()}`,
-    condominiumId: member.condominiumId,
-    membershipId: member.id,
-    recipientName: member.name,
-    email: member.email,
-    role: "Morador",
-    status: "Pendente",
-    sentAt: new Date().toISOString(),
-    expiresAt: expires.toISOString(),
-    token: crypto.randomUUID(),
-  };
-}
-
 export default function ResidentsPage() {
-  const { currentTenant } = useTenant();
+  const { currentTenant, hasPermission, activeRole } = useTenant();
   const { memberships, setMemberships, invites, setInvites, blocks, units } = useTenantData();
   const [query, setQuery] = useState("");
   const [blockFilter, setBlockFilter] = useState("Todos");
@@ -60,8 +46,11 @@ export default function ResidentsPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [selected, setSelected] = useState<Membership | null>(null);
+  const [editing, setEditing] = useState<Membership | null>(null);
   const [message, setMessage] = useState("");
   const tenantId = currentTenant?.id || "";
+  const canCreate = activeRole === "sindico" || hasPermission("residents.create");
+  const canManage = activeRole === "sindico" || hasPermission("residents.manage");
   const tenantBlocks = blocks.filter((item) => item.condominiumId === tenantId && item.active);
   const tenantUnits = units.filter((item) => item.condominiumId === tenantId && item.active);
   const residents = memberships.filter(
@@ -116,21 +105,53 @@ export default function ResidentsPage() {
       active: false,
       status: "Convite enviado",
       createdAt: new Date().toISOString(),
+      history: [
+        {
+          id: crypto.randomUUID(),
+          type: "Cadastro",
+          description: `Morador cadastrado na unidade ${block.name}-${unit.identifier}.`,
+          createdAt: new Date().toISOString(),
+        },
+        {
+          id: crypto.randomUUID(),
+          type: "Convite enviado",
+          description: "Convite individual criado.",
+          createdAt: new Date().toISOString(),
+        },
+      ],
     };
     setMemberships([...memberships, member]);
-    setInvites([...invites, createResidentInvite(member)]);
+    setInvites([...invites, createInvitation(member)]);
     setFormOpen(false);
     setMessage("Morador cadastrado e convite individual criado.");
   };
 
   const residentInvite = (memberId: string) =>
     invites.find((item) => item.membershipId === memberId && item.status !== "Cancelado");
-  const updateStatus = (member: Membership, status: Membership["status"]) =>
+  const updateStatus = (member: Membership, status: Membership["status"]) => {
+    const action = status === "Suspenso" ? "suspender" : "reativar";
+    if (!window.confirm(`Confirma ${action} ${member.name}?`)) return;
     setMemberships(
       memberships.map((item) =>
-        item.id === member.id ? { ...item, status, active: status === "Ativo" } : item,
+        item.id === member.id
+          ? {
+              ...item,
+              status,
+              active: status === "Ativo",
+              history: [
+                ...(item.history || []),
+                {
+                  id: crypto.randomUUID(),
+                  type: status === "Suspenso" ? "Suspensão" : "Reativação",
+                  description: `Conta ${status === "Suspenso" ? "suspensa" : "reativada"}.`,
+                  createdAt: new Date().toISOString(),
+                },
+              ],
+            }
+          : item,
       ),
     );
+  };
 
   return (
     <>
@@ -138,14 +159,16 @@ export default function ResidentsPage() {
         title="Moradores"
         description={`${currentTenant?.name || ""} • contas individuais e vínculos por unidade.`}
         action={
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => setImportOpen(true)}>
-              <FileSpreadsheet size={17} /> Importar planilha
-            </Button>
-            <Button onClick={() => setFormOpen(true)}>
-              <Plus size={17} /> Cadastrar morador
-            </Button>
-          </div>
+          canCreate ? (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => setImportOpen(true)}>
+                <FileSpreadsheet size={17} /> Importar planilha
+              </Button>
+              <Button onClick={() => setFormOpen(true)}>
+                <Plus size={17} /> Cadastrar morador
+              </Button>
+            </div>
+          ) : undefined
         }
       />
       {message && (
@@ -252,6 +275,16 @@ export default function ResidentsPage() {
                         >
                           <Eye size={15} />
                         </Button>
+                        {canManage && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            title="Editar"
+                            onClick={() => setEditing(member)}
+                          >
+                            <Pencil size={15} />
+                          </Button>
+                        )}
                         {invite && invite.status !== "Aceito" && (
                           <Button
                             variant="ghost"
@@ -267,7 +300,7 @@ export default function ResidentsPage() {
                             <Copy size={15} />
                           </Button>
                         )}
-                        {invite && invite.status === "Pendente" && (
+                        {canManage && invite && invite.status === "Pendente" && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -275,9 +308,7 @@ export default function ResidentsPage() {
                             onClick={() => {
                               setInvites(
                                 invites.map((item) =>
-                                  item.id === invite.id
-                                    ? { ...item, sentAt: new Date().toISOString() }
-                                    : item,
+                                  item.id === invite.id ? resendInvitation(item) : item,
                                 ),
                               );
                               setMessage("Reenvio simulado. Nenhum e-mail real foi enviado.");
@@ -286,19 +317,21 @@ export default function ResidentsPage() {
                             <RefreshCw size={15} />
                           </Button>
                         )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          title={member.status === "Suspenso" ? "Reativar" : "Suspender"}
-                          onClick={() =>
-                            updateStatus(
-                              member,
-                              member.status === "Suspenso" ? "Ativo" : "Suspenso",
-                            )
-                          }
-                        >
-                          <Ban size={15} />
-                        </Button>
+                        {canManage && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            title={member.status === "Suspenso" ? "Reativar" : "Suspender"}
+                            onClick={() =>
+                              updateStatus(
+                                member,
+                                member.status === "Suspenso" ? "Ativo" : "Suspenso",
+                              )
+                            }
+                          >
+                            <Ban size={15} />
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -395,6 +428,126 @@ export default function ResidentsPage() {
           </form>
         </DialogContent>
       </Dialog>
+      <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
+        <DialogContent
+          title="Editar morador"
+          description="Alterações de unidade e dados ficam registradas no histórico."
+        >
+          {editing && (
+            <form
+              className="grid gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const data = new FormData(event.currentTarget);
+                const email = String(data.get("email")).trim().toLowerCase();
+                if (
+                  memberships.some(
+                    (item) =>
+                      item.id !== editing.id &&
+                      item.condominiumId === tenantId &&
+                      item.email.toLowerCase() === email,
+                  )
+                ) {
+                  setMessage("Já existe outro vínculo com este e-mail.");
+                  return;
+                }
+                const unit = tenantUnits.find((item) => item.id === String(data.get("unitId")));
+                const block = tenantBlocks.find((item) => item.id === unit?.blockId);
+                if (!unit || !block) return;
+                const moved = unit.identifier !== editing.unit || block.name !== editing.block;
+                if (moved && !window.confirm("Confirmar a mudança de unidade deste morador?"))
+                  return;
+                setMemberships(
+                  memberships.map((item) =>
+                    item.id === editing.id
+                      ? {
+                          ...item,
+                          name: String(data.get("name")),
+                          email,
+                          phone: String(data.get("phone")),
+                          block: block.name,
+                          unit: unit.identifier,
+                          relation: String(data.get("relation")) as Membership["relation"],
+                          history: [
+                            ...(item.history || []),
+                            {
+                              id: crypto.randomUUID(),
+                              type: moved ? "Mudança de unidade" : "Alteração cadastral",
+                              description: moved
+                                ? `Mudança de ${editing.block}-${editing.unit} para ${block.name}-${unit.identifier}.`
+                                : "Dados cadastrais atualizados.",
+                              createdAt: new Date().toISOString(),
+                            },
+                          ],
+                        }
+                      : item,
+                  ),
+                );
+                setEditing(null);
+                setMessage("Cadastro atualizado.");
+              }}
+            >
+              <Field label="Nome">
+                <input name="name" required defaultValue={editing.name} className={inputClass} />
+              </Field>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="E-mail">
+                  <input
+                    name="email"
+                    type="email"
+                    required
+                    defaultValue={editing.email}
+                    className={inputClass}
+                  />
+                </Field>
+                <Field label="Telefone">
+                  <input
+                    name="phone"
+                    required
+                    defaultValue={editing.phone}
+                    className={inputClass}
+                  />
+                </Field>
+              </div>
+              <Field label="Unidade">
+                <select
+                  name="unitId"
+                  required
+                  className={inputClass}
+                  defaultValue={
+                    tenantUnits.find((unit) => {
+                      const block = tenantBlocks.find((item) => item.id === unit.blockId);
+                      return block?.name === editing.block && unit.identifier === editing.unit;
+                    })?.id
+                  }
+                >
+                  {tenantUnits.map((unit) => {
+                    const block = tenantBlocks.find((item) => item.id === unit.blockId);
+                    return (
+                      <option key={unit.id} value={unit.id}>
+                        {block?.name} — {unit.identifier}
+                      </option>
+                    );
+                  })}
+                </select>
+              </Field>
+              <Field label="Vínculo">
+                <select name="relation" defaultValue={editing.relation} className={inputClass}>
+                  {relations.map((relation) => (
+                    <option key={relation}>{relation}</option>
+                  ))}
+                </select>
+              </Field>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="secondary" onClick={() => setEditing(null)}>
+                  Cancelar
+                </Button>
+                <Button type="submit">Salvar alterações</Button>
+              </div>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!selected} onOpenChange={(open) => !open && setSelected(null)}>
         <DialogContent
           title="Detalhes do morador"
@@ -406,28 +559,53 @@ export default function ResidentsPage() {
               <Detail label="Contato" value={`${selected.email} • ${selected.phone}`} />
               <Detail label="Unidade" value={`Bloco ${selected.block} — ${selected.unit}`} />
               <Detail label="Vínculo" value={selected.relation || "—"} />
+              <div>
+                <h4 className="font-bold">Histórico</h4>
+                <div className="mt-2 space-y-2">
+                  {(selected.history || []).map((entry) => (
+                    <div className="rounded-xl bg-slate-50 p-3 text-sm" key={entry.id}>
+                      <p className="font-semibold">{entry.type}</p>
+                      <p className="text-slate-500">{entry.description}</p>
+                      <p className="mt-1 text-xs text-slate-400">{formatDate(entry.createdAt)}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
               <div className="flex justify-end">
-                <Button
-                  variant="danger"
-                  onClick={() => {
-                    setMemberships(
-                      memberships.map((item) =>
-                        item.id === selected.id
-                          ? {
-                              ...item,
-                              active: false,
-                              status: "Inativo",
-                              endedAt: new Date().toISOString(),
-                            }
-                          : item,
-                      ),
-                    );
-                    setSelected(null);
-                    setMessage("Vínculo encerrado sem apagar o histórico.");
-                  }}
-                >
-                  Encerrar vínculo
-                </Button>
+                {canManage && (
+                  <Button
+                    variant="danger"
+                    onClick={() => {
+                      if (!window.confirm("Encerrar este vínculo? O histórico será preservado."))
+                        return;
+                      setMemberships(
+                        memberships.map((item) =>
+                          item.id === selected.id
+                            ? {
+                                ...item,
+                                active: false,
+                                status: "Inativo",
+                                endedAt: new Date().toISOString(),
+                                history: [
+                                  ...(item.history || []),
+                                  {
+                                    id: crypto.randomUUID(),
+                                    type: "Encerramento",
+                                    description: "Vínculo encerrado sem exclusão do histórico.",
+                                    createdAt: new Date().toISOString(),
+                                  },
+                                ],
+                              }
+                            : item,
+                        ),
+                      );
+                      setSelected(null);
+                      setMessage("Vínculo encerrado sem apagar o histórico.");
+                    }}
+                  >
+                    Encerrar vínculo
+                  </Button>
+                )}
               </div>
             </div>
           )}
@@ -482,11 +660,13 @@ function ResidentImportDialog({
   const inputRef = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [fileError, setFileError] = useState("");
   const [generateInvites, setGenerateInvites] = useState(true);
   const validate = (row: Omit<ImportRow, "errors">, allEmails: string[]) => {
     const errors: string[] = [];
     if (!row.name) errors.push("Nome obrigatório");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)) errors.push("E-mail inválido");
+    if (!row.phone.trim()) errors.push("Telefone obrigatório");
     if (
       existing.some((item) => item.email.toLowerCase() === row.email.toLowerCase()) ||
       allEmails.filter((email) => email === row.email.toLowerCase()).length > 1
@@ -500,8 +680,25 @@ function ResidentImportDialog({
       errors.push("Vínculo inválido");
     return errors;
   };
+  const validateRows = (nextRows: Omit<ImportRow, "errors">[]) => {
+    const emails = nextRows.map((item) => item.email.toLowerCase());
+    return nextRows.map((item) => ({ ...item, errors: validate(item, emails) }));
+  };
+  const updateRow = (id: string, patch: Partial<ImportRow>) => {
+    const next = rows.map(({ errors: _errors, ...row }) =>
+      row.id === id ? { ...row, ...patch } : row,
+    );
+    setRows(validateRows(next));
+  };
+  const normalizeHeader = (header: string) =>
+    header
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim()
+      .toLowerCase();
   const readFile = async (file: File) => {
     setLoading(true);
+    setFileError("");
     try {
       const XLSX = await import("xlsx");
       const workbook = XLSX.read(await file.arrayBuffer());
@@ -509,24 +706,48 @@ function ResidentImportDialog({
         workbook.Sheets[workbook.SheetNames[0]],
         { defval: "" },
       );
-      const mapped = raw.map((item, index) => ({
-        id: `row-${index}`,
-        name: String(item.Nome || item.nome || "").trim(),
-        email: String(item.Email || item.email || "")
-          .trim()
-          .toLowerCase(),
-        phone: String(item.Telefone || item.telefone || ""),
-        block: String(item.Bloco || item.bloco || ""),
-        unit: String(item.Unidade || item.unidade || ""),
-        relation: String(item["Tipo de vínculo"] || item.Vinculo || item.vinculo || ""),
-      }));
-      const emails = mapped.map((item) => item.email);
-      setRows(mapped.map((item) => ({ ...item, errors: validate(item, emails) })));
+      if (!raw.length) throw new Error("A planilha está vazia.");
+      const mapped = raw.map((item, index) => {
+        const normalized = Object.fromEntries(
+          Object.entries(item).map(([key, value]) => [normalizeHeader(key), value]),
+        );
+        return {
+          id: `row-${index}`,
+          name: String(normalized.nome || normalized["nome completo"] || "").trim(),
+          email: String(normalized.email || normalized["e-mail"] || "")
+            .trim()
+            .toLowerCase(),
+          phone: String(normalized.telefone || normalized.celular || "").trim(),
+          block: String(normalized.bloco || "").trim(),
+          unit: String(normalized.unidade || "").trim(),
+          relation: String(normalized["tipo de vinculo"] || normalized.vinculo || "").trim(),
+        };
+      });
+      setRows(validateRows(mapped));
+    } catch (error) {
+      setRows([]);
+      setFileError(
+        error instanceof Error
+          ? `${error.message} Use um arquivo CSV, XLS ou XLSX com os cabeçalhos esperados.`
+          : "Não foi possível ler o arquivo. Use CSV, XLS ou XLSX.",
+      );
     } finally {
       setLoading(false);
     }
   };
   const validRows = rows.filter((row) => !row.errors.length);
+  const duplicateRows = rows.filter((row) =>
+    row.errors.some((error) => error.includes("duplicado")),
+  ).length;
+  const downloadModel = () => {
+    const csv =
+      "Nome completo,Email,Celular,Bloco,Unidade,Tipo de vínculo\nMaria Exemplo,maria@exemplo.com,(11) 99999-9999,A,101,Proprietário";
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }));
+    link.download = "modelo-importacao-moradores.csv";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -541,8 +762,10 @@ function ResidentImportDialog({
               {loading ? "Lendo e validando arquivo..." : "Selecione uma planilha"}
             </p>
             <p className="mt-1 text-sm text-slate-400">
-              Colunas: Nome, Email, Telefone, Bloco, Unidade e Tipo de vínculo.
+              Aceita Nome/Nome completo, Email/E-mail, Telefone/Celular, Bloco, Unidade e Tipo de
+              vínculo.
             </p>
+            {fileError && <p className="mt-3 text-sm font-medium text-red-600">{fileError}</p>}
             <input
               ref={inputRef}
               type="file"
@@ -554,36 +777,88 @@ function ResidentImportDialog({
               <FileSpreadsheet size={16} />
               Selecionar arquivo
             </Button>
+            <Button className="mt-3" variant="ghost" onClick={downloadModel}>
+              <Download size={16} /> Baixar modelo CSV
+            </Button>
           </div>
         ) : (
           <>
-            <div className="mb-4 grid gap-3 sm:grid-cols-3">
+            <div className="mb-4 grid gap-3 sm:grid-cols-4">
               <ImportStat label="Linhas válidas" value={validRows.length} tone="green" />
               <ImportStat label="Com erros" value={rows.length - validRows.length} tone="red" />
               <ImportStat label="Total lido" value={rows.length} tone="blue" />
+              <ImportStat label="Duplicados" value={duplicateRows} tone="red" />
             </div>
             <div className="max-h-80 overflow-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[760px] text-left text-xs">
+              <table className="w-full min-w-[920px] text-left text-xs">
                 <thead className="sticky top-0 bg-slate-50">
                   <tr>
-                    {["Nome", "E-mail", "Bloco / unidade", "Vínculo", "Validação", ""].map(
-                      (item) => (
-                        <th className="p-3" key={item}>
-                          {item}
-                        </th>
-                      ),
-                    )}
+                    {[
+                      "Nome",
+                      "E-mail",
+                      "Telefone",
+                      "Bloco / unidade",
+                      "Vínculo",
+                      "Validação",
+                      "",
+                    ].map((item) => (
+                      <th className="p-3" key={item}>
+                        {item}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {rows.map((row) => (
                     <tr key={row.id}>
-                      <td className="p-3 font-semibold">{row.name || "—"}</td>
-                      <td className="p-3">{row.email || "—"}</td>
-                      <td className="p-3">
-                        {row.block} / {row.unit}
+                      <td className="p-2">
+                        <input
+                          className="w-36 rounded border border-slate-200 p-1.5"
+                          value={row.name}
+                          onChange={(event) => updateRow(row.id, { name: event.target.value })}
+                        />
                       </td>
-                      <td className="p-3">{row.relation}</td>
+                      <td className="p-2">
+                        <input
+                          className="w-44 rounded border border-slate-200 p-1.5"
+                          value={row.email}
+                          onChange={(event) =>
+                            updateRow(row.id, { email: event.target.value.toLowerCase() })
+                          }
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          className="w-32 rounded border border-slate-200 p-1.5"
+                          value={row.phone}
+                          onChange={(event) => updateRow(row.id, { phone: event.target.value })}
+                        />
+                      </td>
+                      <td className="p-3">
+                        <input
+                          className="w-16 rounded border border-slate-200 p-1.5"
+                          value={row.block}
+                          onChange={(event) => updateRow(row.id, { block: event.target.value })}
+                        />{" "}
+                        /{" "}
+                        <input
+                          className="w-20 rounded border border-slate-200 p-1.5"
+                          value={row.unit}
+                          onChange={(event) => updateRow(row.id, { unit: event.target.value })}
+                        />
+                      </td>
+                      <td className="p-2">
+                        <select
+                          className="rounded border border-slate-200 p-1.5"
+                          value={row.relation}
+                          onChange={(event) => updateRow(row.id, { relation: event.target.value })}
+                        >
+                          <option value="">Selecione</option>
+                          {relations.map((relation) => (
+                            <option key={relation}>{relation}</option>
+                          ))}
+                        </select>
+                      </td>
                       <td className="p-3">
                         {row.errors.length ? (
                           <span className="text-red-600">{row.errors.join(", ")}</span>
@@ -629,8 +904,16 @@ function ResidentImportDialog({
                     active: false,
                     status: generateInvites ? "Convite enviado" : "Aguardando convite",
                     createdAt: new Date().toISOString(),
+                    history: [
+                      {
+                        id: crypto.randomUUID(),
+                        type: "Cadastro",
+                        description: "Morador importado por planilha.",
+                        createdAt: new Date().toISOString(),
+                      },
+                    ],
                   }));
-                  onImport(members, generateInvites ? members.map(createResidentInvite) : []);
+                  onImport(members, generateInvites ? members.map(createInvitation) : []);
                 }}
               >
                 Confirmar importação ({validRows.length})

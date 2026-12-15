@@ -1,4 +1,21 @@
 export type Role = "sindico" | "porteiro" | "morador" | "admin";
+export type Permission =
+  | "packages.view"
+  | "packages.create"
+  | "packages.update"
+  | "residents.view"
+  | "residents.create"
+  | "residents.manage"
+  | "employees.manage"
+  | "reservations.view"
+  | "reservations.manage"
+  | "requests.view"
+  | "requests.update"
+  | "notices.view"
+  | "notices.manage"
+  | "settings.manage"
+  | "reports.view"
+  | "finance.view";
 export type PackageStatus = "Aguardando retirada" | "Notificado" | "Retirada" | "Cancelada";
 export type RequestStatus =
   | "Aberta"
@@ -85,6 +102,24 @@ export interface Membership {
   status?: "Aguardando convite" | "Convite enviado" | "Ativo" | "Suspenso" | "Inativo";
   createdAt?: string;
   endedAt?: string;
+  history?: MembershipHistoryEntry[];
+}
+
+export interface MembershipHistoryEntry {
+  id: string;
+  type:
+    | "Cadastro"
+    | "Alteração cadastral"
+    | "Mudança de unidade"
+    | "Convite enviado"
+    | "Convite aceito"
+    | "Permissões alteradas"
+    | "Cargo alterado"
+    | "Suspensão"
+    | "Reativação"
+    | "Encerramento";
+  description: string;
+  createdAt: string;
 }
 
 export interface Invite {
@@ -96,17 +131,11 @@ export interface Invite {
   role: TenantRole;
   status: InviteStatus;
   sentAt: string;
+  createdAt?: string;
   expiresAt: string;
   token: string;
-}
-
-export interface LoginCredential {
-  id: string;
-  email: string;
-  passwordHash: string;
-  profile: Role;
-  membershipId?: string;
-  condominiumId?: string;
+  initialPermissions?: string[];
+  resendHistory?: string[];
 }
 
 export interface Block {
@@ -166,9 +195,19 @@ export interface AppNotification {
 }
 
 export interface AuthSession {
-  credentialId: string;
+  identityId: string;
   email: string;
-  profile: Role;
+  mode: "demo";
+  globalRole?: "admin";
   membershipId?: string;
-  condominiumId?: string;
+  expiresAt: string;
+}
+
+export interface DemoIdentity {
+  id: string;
+  name: string;
+  email: string;
+  primaryMembershipId?: string;
+  globalRole?: "admin";
+  label: string;
 }

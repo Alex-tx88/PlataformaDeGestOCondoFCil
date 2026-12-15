@@ -12,11 +12,11 @@ import {
   inputClass,
 } from "../components/ui";
 import { useTenant } from "../contexts/TenantContext";
-import { initialPackages } from "../data/mock";
+import { initialNotifications, initialPackages } from "../data/mock";
 import useLocalStorage from "../hooks/useLocalStorage";
 import useTenantData from "../hooks/useTenantData";
 import { PageHeader } from "../layouts/AppShell";
-import type { Package, PackageStatus, Role } from "../types";
+import type { AppNotification, Package, PackageStatus, Role } from "../types";
 
 const statuses: (PackageStatus | "Todos")[] = [
   "Todos",
@@ -33,6 +33,10 @@ export default function PackagesPage() {
   const [allPackages, setAllPackages] = useLocalStorage<Package[]>(
     "condofacil-packages-v2",
     initialPackages,
+  );
+  const [notifications, setNotifications] = useLocalStorage<AppNotification[]>(
+    "condofacil-notifications",
+    initialNotifications,
   );
   const [params] = useSearchParams();
   const [open, setOpen] = useState(params.get("nova") === "1");
@@ -94,13 +98,10 @@ export default function PackagesPage() {
 
   const updatePackage = (id: number, patch: Partial<Package>) =>
     setAllPackages(allPackages.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  const canCreate = role !== "morador" && hasPermission("packages.create");
+  const canUpdate = role !== "morador" && hasPermission("packages.update");
 
-  if (
-    role === "porteiro" &&
-    !hasPermission("Encomendas") &&
-    !hasPermission("Registrar encomendas") &&
-    !hasPermission("Consultar encomendas")
-  ) {
+  if (role === "porteiro" && !hasPermission("packages.view")) {
     return (
       <Card className="p-8 text-center">
         <h2 className="text-xl font-bold">Acesso não autorizado</h2>
@@ -117,7 +118,7 @@ export default function PackagesPage() {
         title={role === "morador" ? "Minhas encomendas" : "Encomendas"}
         description={`${currentTenant?.name || ""} • recebimento, notificação e retirada com histórico.`}
         action={
-          role !== "morador" ? (
+          canCreate ? (
             <Button onClick={() => setOpen(true)}>
               <PackagePlus size={17} />
               Registrar encomenda
@@ -223,13 +224,11 @@ export default function PackagesPage() {
                       <Button variant="ghost" size="sm" onClick={() => setSelected(item)}>
                         <Eye size={16} />
                       </Button>
-                      {role !== "morador" &&
-                        item.status !== "Retirada" &&
-                        item.status !== "Cancelada" && (
-                          <Button variant="secondary" size="sm" onClick={() => setPickupFor(item)}>
-                            Registrar retirada
-                          </Button>
-                        )}
+                      {canUpdate && item.status !== "Retirada" && item.status !== "Cancelada" && (
+                        <Button variant="secondary" size="sm" onClick={() => setPickupFor(item)}>
+                          Registrar retirada
+                        </Button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -277,8 +276,22 @@ export default function PackagesPage() {
             tenantId={tenantId}
             onSave={(item) => {
               setAllPackages([item, ...allPackages]);
+              setNotifications([
+                {
+                  id: crypto.randomUUID(),
+                  condominiumId: tenantId,
+                  membershipId: item.residentId,
+                  type: "encomenda",
+                  title: "Nova encomenda recebida",
+                  message: `${item.carrier} deixou uma encomenda aguardando retirada.`,
+                  route: "encomendas",
+                  createdAt: new Date().toISOString(),
+                  read: false,
+                },
+                ...notifications,
+              ]);
               setOpen(false);
-              setToast("Encomenda registrada. Notificação externa não foi enviada.");
+              setToast("Encomenda registrada e notificação interna criada.");
             }}
           />
         </DialogContent>

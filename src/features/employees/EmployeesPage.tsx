@@ -1,4 +1,4 @@
-import { Ban, Eye, Plus, RefreshCw, Search, ShieldCheck } from "lucide-react";
+import { Ban, Eye, Pencil, Plus, RefreshCw, Search, ShieldCheck, XCircle } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   Badge,
@@ -13,44 +13,75 @@ import {
 import { useTenant } from "../../contexts/TenantContext";
 import useTenantData from "../../hooks/useTenantData";
 import { PageHeader } from "../../layouts/AppShell";
-import type { Invite, Membership } from "../../types";
+import type { Membership, Permission } from "../../types";
+import {
+  cancelInvitation,
+  createInvitation,
+  getInvitationStatus,
+  resendInvitation,
+} from "../../services/invitationService";
 
-const permissionOptions = [
-  "Registrar encomendas",
-  "Consultar encomendas",
-  "Atualizar retirada",
-  "Consultar moradores autorizados",
-  "Consultar solicitações",
-  "Atualizar tarefas",
-  "Registrar ocorrências",
-  "Gerenciar reservas",
+const permissionGroups: {
+  label: string;
+  options: { value: Permission; label: string; admin?: boolean }[];
+}[] = [
+  {
+    label: "Moradores",
+    options: [
+      { value: "residents.view", label: "Consultar moradores" },
+      { value: "residents.create", label: "Cadastrar moradores", admin: true },
+      { value: "residents.manage", label: "Editar e suspender moradores", admin: true },
+    ],
+  },
+  {
+    label: "Encomendas",
+    options: [
+      { value: "packages.view", label: "Consultar encomendas" },
+      { value: "packages.create", label: "Registrar encomendas" },
+      { value: "packages.update", label: "Registrar retirada" },
+    ],
+  },
+  {
+    label: "Reservas",
+    options: [
+      { value: "reservations.view", label: "Consultar reservas" },
+      { value: "reservations.manage", label: "Aprovar e gerenciar reservas", admin: true },
+    ],
+  },
+  {
+    label: "Solicitações",
+    options: [
+      { value: "requests.view", label: "Consultar solicitações" },
+      { value: "requests.update", label: "Atualizar solicitações" },
+    ],
+  },
+  {
+    label: "Comunicados",
+    options: [
+      { value: "notices.view", label: "Consultar comunicados" },
+      { value: "notices.manage", label: "Gerenciar comunicados", admin: true },
+    ],
+  },
+  {
+    label: "Administração",
+    options: [
+      { value: "employees.manage", label: "Gerenciar funcionários", admin: true },
+      { value: "settings.manage", label: "Alterar configurações", admin: true },
+      { value: "reports.view", label: "Visualizar relatórios", admin: true },
+      { value: "finance.view", label: "Visualizar financeiro", admin: true },
+    ],
+  },
 ];
 
-function employeeInvite(member: Membership): Invite {
-  const expires = new Date();
-  expires.setDate(expires.getDate() + 7);
-  return {
-    id: `inv-${crypto.randomUUID()}`,
-    condominiumId: member.condominiumId,
-    membershipId: member.id,
-    recipientName: member.name,
-    email: member.email,
-    role: member.role,
-    status: "Pendente",
-    sentAt: new Date().toISOString(),
-    expiresAt: expires.toISOString(),
-    token: crypto.randomUUID(),
-  };
-}
-
 export default function EmployeesPage() {
-  const { currentTenant } = useTenant();
+  const { currentTenant, currentMembership, activeRole } = useTenant();
   const { memberships, setMemberships, invites, setInvites } = useTenantData();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("Todos");
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<Membership | null>(null);
   const [permissionsFor, setPermissionsFor] = useState<Membership | null>(null);
+  const [editing, setEditing] = useState<Membership | null>(null);
   const [message, setMessage] = useState("");
   const tenantId = currentTenant?.id || "";
   const employees = memberships.filter(
@@ -86,9 +117,23 @@ export default function EmployeesPage() {
       active: false,
       status: "Convite enviado",
       createdAt: new Date().toISOString(),
+      history: [
+        {
+          id: crypto.randomUUID(),
+          type: "Cadastro",
+          description: "Funcionário cadastrado.",
+          createdAt: new Date().toISOString(),
+        },
+        {
+          id: crypto.randomUUID(),
+          type: "Convite enviado",
+          description: "Convite individual criado.",
+          createdAt: new Date().toISOString(),
+        },
+      ],
     };
     setMemberships([...memberships, member]);
-    setInvites([...invites, employeeInvite(member)]);
+    setInvites([...invites, createInvitation(member)]);
     setOpen(false);
     setMessage("Funcionário cadastrado. O convite para criação de senha foi gerado.");
   };
@@ -151,6 +196,7 @@ export default function EmployeesPage() {
             <tbody className="divide-y divide-slate-100">
               {filtered.map((member) => {
                 const invite = invites.find((item) => item.membershipId === member.id);
+                const inviteStatus = invite ? getInvitationStatus(invite) : null;
                 return (
                   <tr key={member.id}>
                     <td className="px-5 py-4">
@@ -192,12 +238,21 @@ export default function EmployeesPage() {
                         <Button
                           size="sm"
                           variant="ghost"
+                          title="Editar cadastro"
+                          onClick={() => setEditing(member)}
+                        >
+                          <Pencil size={15} />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
                           title="Permissões"
+                          disabled={member.id === currentMembership?.id}
                           onClick={() => setPermissionsFor(member)}
                         >
                           <ShieldCheck size={15} />
                         </Button>
-                        {invite?.status === "Pendente" && (
+                        {invite && inviteStatus !== "Aceito" && inviteStatus !== "Cancelado" && (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -205,9 +260,7 @@ export default function EmployeesPage() {
                             onClick={() => {
                               setInvites(
                                 invites.map((item) =>
-                                  item.id === invite.id
-                                    ? { ...item, sentAt: new Date().toISOString() }
-                                    : item,
+                                  item.id === invite.id ? resendInvitation(item) : item,
                                 ),
                               );
                               setMessage("Reenvio simulado; nenhuma mensagem externa foi enviada.");
@@ -216,11 +269,36 @@ export default function EmployeesPage() {
                             <RefreshCw size={15} />
                           </Button>
                         )}
+                        {invite && inviteStatus !== "Aceito" && inviteStatus !== "Cancelado" && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            title="Cancelar convite"
+                            onClick={() =>
+                              window.confirm("Cancelar este convite?") &&
+                              setInvites(
+                                invites.map((item) =>
+                                  item.id === invite.id ? cancelInvitation(item) : item,
+                                ),
+                              )
+                            }
+                          >
+                            <XCircle size={15} />
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="ghost"
                           title="Suspender"
-                          onClick={() =>
+                          onClick={() => {
+                            if (
+                              !window.confirm(
+                                member.status === "Suspenso"
+                                  ? "Reativar funcionário?"
+                                  : "Suspender funcionário?",
+                              )
+                            )
+                              return;
                             setMemberships(
                               memberships.map((item) =>
                                 item.id === member.id
@@ -228,11 +306,26 @@ export default function EmployeesPage() {
                                       ...item,
                                       active: member.status === "Suspenso",
                                       status: member.status === "Suspenso" ? "Ativo" : "Suspenso",
+                                      history: [
+                                        ...(item.history || []),
+                                        {
+                                          id: crypto.randomUUID(),
+                                          type:
+                                            member.status === "Suspenso"
+                                              ? "Reativação"
+                                              : "Suspensão",
+                                          description:
+                                            member.status === "Suspenso"
+                                              ? "Funcionário reativado."
+                                              : "Funcionário suspenso.",
+                                          createdAt: new Date().toISOString(),
+                                        },
+                                      ],
                                     }
                                   : item,
                               ),
-                            )
-                          }
+                            );
+                          }}
                         >
                           <Ban size={15} />
                         </Button>
@@ -294,7 +387,7 @@ export default function EmployeesPage() {
                 </select>
               </Field>
             </div>
-            <PermissionsChecklist />
+            <PermissionsChecklist allowAdministrative={activeRole === "sindico"} />
             <div className="rounded-xl bg-blue-50 p-3 text-sm text-blue-700">
               Nenhuma senha será definida pelo síndico. O convite é individual.
             </div>
@@ -320,7 +413,19 @@ export default function EmployeesPage() {
                 setMemberships(
                   memberships.map((item) =>
                     item.id === permissionsFor.id
-                      ? { ...item, permissions: data.getAll("permissions").map(String) }
+                      ? {
+                          ...item,
+                          permissions: data.getAll("permissions").map(String),
+                          history: [
+                            ...(item.history || []),
+                            {
+                              id: crypto.randomUUID(),
+                              type: "Permissões alteradas",
+                              description: "Permissões individuais atualizadas.",
+                              createdAt: new Date().toISOString(),
+                            },
+                          ],
+                        }
                       : item,
                   ),
                 );
@@ -328,9 +433,94 @@ export default function EmployeesPage() {
                 setMessage("Permissões atualizadas.");
               }}
             >
-              <PermissionsChecklist selected={permissionsFor.permissions} />
+              <PermissionsChecklist
+                selected={permissionsFor.permissions}
+                allowAdministrative={activeRole === "sindico"}
+              />
               <div className="mt-5 flex justify-end">
                 <Button type="submit">Salvar permissões</Button>
+              </div>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!editing} onOpenChange={(value) => !value && setEditing(null)}>
+        <DialogContent
+          title="Editar funcionário"
+          description="Cargo e dados cadastrais ficam registrados no histórico."
+        >
+          {editing && (
+            <form
+              className="grid gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const data = new FormData(event.currentTarget);
+                const newJob = String(data.get("jobTitle"));
+                setMemberships(
+                  memberships.map((item) =>
+                    item.id === editing.id
+                      ? {
+                          ...item,
+                          name: String(data.get("name")),
+                          email: String(data.get("email")).toLowerCase(),
+                          phone: String(data.get("phone")),
+                          jobTitle: newJob,
+                          history: [
+                            ...(item.history || []),
+                            {
+                              id: crypto.randomUUID(),
+                              type:
+                                newJob !== editing.jobTitle
+                                  ? "Cargo alterado"
+                                  : "Alteração cadastral",
+                              description:
+                                newJob !== editing.jobTitle
+                                  ? `Cargo alterado de ${editing.jobTitle} para ${newJob}.`
+                                  : "Dados cadastrais atualizados.",
+                              createdAt: new Date().toISOString(),
+                            },
+                          ],
+                        }
+                      : item,
+                  ),
+                );
+                setEditing(null);
+                setMessage("Funcionário atualizado.");
+              }}
+            >
+              <Field label="Nome">
+                <input name="name" required defaultValue={editing.name} className={inputClass} />
+              </Field>
+              <Field label="E-mail">
+                <input
+                  name="email"
+                  type="email"
+                  required
+                  defaultValue={editing.email}
+                  className={inputClass}
+                />
+              </Field>
+              <Field label="Telefone">
+                <input name="phone" required defaultValue={editing.phone} className={inputClass} />
+              </Field>
+              <Field label="Cargo">
+                <select name="jobTitle" defaultValue={editing.jobTitle} className={inputClass}>
+                  {[
+                    "Porteiro",
+                    "Zelador",
+                    "Auxiliar de limpeza",
+                    "Administrador do condomínio",
+                    "Outro",
+                  ].map((job) => (
+                    <option key={job}>{job}</option>
+                  ))}
+                </select>
+              </Field>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="secondary" onClick={() => setEditing(null)}>
+                  Cancelar
+                </Button>
+                <Button type="submit">Salvar alterações</Button>
               </div>
             </form>
           )}
@@ -358,9 +548,19 @@ export default function EmployeesPage() {
               <div className="rounded-xl bg-slate-50 p-4">
                 Convite criado e vínculo associado ao condomínio selecionado.
               </div>
+              {(selected.history || []).map((entry) => (
+                <div className="rounded-xl border border-slate-200 p-3" key={entry.id}>
+                  <p className="font-semibold">{entry.type}</p>
+                  <p className="text-slate-500">{entry.description}</p>
+                  <p className="text-xs text-slate-400">
+                    {new Date(entry.createdAt).toLocaleString("pt-BR")}
+                  </p>
+                </div>
+              ))}
               <Button
                 variant="danger"
                 onClick={() => {
+                  if (!window.confirm("Encerrar vínculo e preservar o histórico?")) return;
                   setMemberships(
                     memberships.map((item) =>
                       item.id === selected.id
@@ -369,6 +569,15 @@ export default function EmployeesPage() {
                             active: false,
                             status: "Inativo",
                             endedAt: new Date().toISOString(),
+                            history: [
+                              ...(item.history || []),
+                              {
+                                id: crypto.randomUUID(),
+                                type: "Encerramento",
+                                description: "Vínculo encerrado.",
+                                createdAt: new Date().toISOString(),
+                              },
+                            ],
                           }
                         : item,
                     ),
@@ -386,25 +595,42 @@ export default function EmployeesPage() {
   );
 }
 
-function PermissionsChecklist({ selected = [] }: { selected?: string[] }) {
+function PermissionsChecklist({
+  selected = [],
+  allowAdministrative = false,
+}: {
+  selected?: string[];
+  allowAdministrative?: boolean;
+}) {
   return (
     <div>
       <p className="mb-2 text-sm font-semibold">Permissões individuais</p>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {permissionOptions.map((permission) => (
-          <label
-            key={permission}
-            className="flex items-start gap-2 rounded-xl border border-slate-200 p-3 text-sm"
-          >
-            <input
-              type="checkbox"
-              name="permissions"
-              value={permission}
-              defaultChecked={selected.includes(permission)}
-              className="mt-0.5 accent-blue-600"
-            />
-            <span>{permission}</span>
-          </label>
+      <div className="space-y-4">
+        {permissionGroups.map((group) => (
+          <div key={group.label}>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+              {group.label}
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {group.options
+                .filter((option) => !option.admin || allowAdministrative)
+                .map((permission) => (
+                  <label
+                    key={permission.value}
+                    className="flex items-start gap-2 rounded-xl border border-slate-200 p-3 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      name="permissions"
+                      value={permission.value}
+                      defaultChecked={selected.includes(permission.value)}
+                      className="mt-0.5 accent-blue-600"
+                    />
+                    <span>{permission.label}</span>
+                  </label>
+                ))}
+            </div>
+          </div>
         ))}
       </div>
     </div>
