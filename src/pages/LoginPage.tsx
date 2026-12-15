@@ -1,5 +1,5 @@
-import { Building2, Check, Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
-import { useState } from "react";
+import { Building2, Check, Eye, EyeOff, LockKeyhole, Mail, Moon, Sun } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { Button, inputClass } from "../components/ui";
 import { roleLabels } from "../data/mock";
@@ -15,11 +15,28 @@ const roles: { id: Role; helper: string }[] = [
 export default function LoginPage() {
   const [role, setRole] = useState<Role>("sindico");
   const [show, setShow] = useState(false);
+  const [darkMode, setDarkMode] = useState(
+    () => localStorage.getItem("condofacil-theme") === "dark",
+  );
   const navigate = useNavigate();
 
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", darkMode);
+    localStorage.setItem("condofacil-theme", darkMode ? "dark" : "light");
+  }, [darkMode]);
+
   return (
-    <main className="grid min-h-screen bg-white lg:grid-cols-[1.05fr_.95fr]">
-      <section className="relative hidden overflow-hidden bg-[#122b42] p-12 text-white lg:flex lg:flex-col lg:justify-between">
+    <main className="relative grid min-h-screen bg-white transition-colors dark:bg-slate-950 lg:grid-cols-[1.05fr_.95fr]">
+      <button
+        type="button"
+        onClick={() => setDarkMode((value) => !value)}
+        className="absolute right-5 top-5 z-20 grid size-11 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+        title={darkMode ? "Ativar tema claro" : "Ativar tema escuro"}
+        aria-label={darkMode ? "Ativar tema claro" : "Ativar tema escuro"}
+      >
+        {darkMode ? <Sun size={19} /> : <Moon size={19} />}
+      </button>
+      <section className="relative hidden overflow-hidden bg-[#122b42] p-12 text-white dark:bg-[#081a2b] lg:flex lg:flex-col lg:justify-between">
         <div className="absolute -right-40 -top-40 size-[500px] rounded-full bg-blue-500/15 blur-3xl" />
         <div className="absolute -bottom-24 left-20 size-80 rounded-full bg-cyan-400/10 blur-3xl" />
         <div className="relative flex items-center gap-3">
@@ -51,7 +68,7 @@ export default function LoginPage() {
           ))}
         </div>
       </section>
-      <section className="flex items-center justify-center p-5 md:p-10">
+      <section className="flex items-center justify-center bg-white p-5 transition-colors dark:bg-slate-950 md:p-10">
         <form
           className="w-full max-w-[480px]"
           onSubmit={(e) => {
@@ -64,14 +81,18 @@ export default function LoginPage() {
             <span className="grid size-10 place-items-center rounded-xl bg-blue-600 text-white">
               <Building2 />
             </span>
-            <span className="text-xl font-extrabold text-slate-900">CondoFácil</span>
+            <span className="text-xl font-extrabold text-slate-900 dark:text-white">
+              CondoFácil
+            </span>
           </div>
-          <h2 className="text-3xl font-extrabold tracking-tight text-slate-900">
+          <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Bem-vindo de volta
           </h2>
-          <p className="mt-2 text-slate-500">Entre com sua conta para acessar o condomínio.</p>
+          <p className="mt-2 text-slate-500 dark:text-slate-400">
+            Entre com sua conta para acessar o condomínio.
+          </p>
           <div className="mt-8 grid gap-5">
-            <label className="grid gap-2 text-sm font-semibold text-slate-700">
+            <label className="grid gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
               E-mail
               <div className="relative">
                 <Mail className="absolute left-3.5 top-3.5 text-slate-400" size={18} />
@@ -83,7 +104,7 @@ export default function LoginPage() {
                 />
               </div>
             </label>
-            <label className="grid gap-2 text-sm font-semibold text-slate-700">
+            <label className="grid gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
               <span className="flex justify-between">
                 Senha
                 <a className="font-medium text-blue-600 hover:underline" href="#">
@@ -118,12 +139,14 @@ export default function LoginPage() {
                   type="button"
                   key={item.id}
                   onClick={() => setRole(item.id)}
-                  className={`rounded-xl border p-3 text-left transition ${role === item.id ? "border-blue-500 bg-blue-50 ring-3 ring-blue-100" : "border-slate-200 hover:border-slate-300"}`}
+                  className={`rounded-xl border p-3 text-left transition ${role === item.id ? "border-blue-500 bg-blue-50 ring-3 ring-blue-100 dark:bg-blue-950/50 dark:ring-blue-950" : "border-slate-200 hover:border-slate-300 dark:border-slate-700 dark:hover:border-slate-500 dark:hover:bg-slate-900"}`}
                 >
-                  <span className="block text-sm font-bold text-slate-800">
+                  <span className="block text-sm font-bold text-slate-800 dark:text-slate-100">
                     {roleLabels[item.id]}
                   </span>
-                  <span className="mt-0.5 block text-xs text-slate-500">{item.helper}</span>
+                  <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
+                    {item.helper}
+                  </span>
                 </button>
               ))}
             </div>
